@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_primary">#0B0F17</color>
+    <color name="bg_card">#151C2A</color>
+    <color name="bg_card_stroke">#263146</color>
+    <color name="bg_button">#1E293B</color>
+    <color name="bg_button_focused">#38BDF8</color>
+    <color name="bg_button_danger">#3F1D26</color>
+    <color name="bg_button_danger_focused">#F43F5E</color>
+
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_secondary">#94A3B8</color>
+    <color name="text_muted">#64748B</color>
+    <color name="text_on_focus">#08101C</color>
+
+    <color name="status_running">#22C55E</color>
+    <color name="status_starting">#F59E0B</color>
+    <color name="status_error">#EF4444</color>
+    <color name="status_stopped">#64748B</color>
+
+    <color name="accent_blue">#38BDF8</color>
+    <color name="accent_glow">#164E63</color>
+</resources>

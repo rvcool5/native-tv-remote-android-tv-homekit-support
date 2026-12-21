@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notification_channel_name">HomeKit TV Bridge Service</string>
+    <string name="notification_channel_desc">Keeps the HomeKit Television accessory active on the local network</string>
+    <string name="tv_display_name">Sony Android TV</string>
+    <string name="btn_accessibility">Enable Accessibility Control</string>
+    <string name="btn_accessibility_enabled">Accessibility Active</string>
+    <string name="btn_restart">Restart Service</string>
+    <string name="btn_test_api">Test TV Control</string>
+    <string name="btn_reset_pairings">Reset Pairings</string>
+    <string name="confirm_reset_title">Reset HomeKit Pairings?</string>
+    <string name="confirm_reset_message">All paired Apple Home controllers will be removed and a fresh pairing session will be advertised. The 8-digit pairing code will remain available on this screen.</string>
+    <string name="cancel">Cancel</string>
+    <string name="reset">Reset</string>
+</resources>
