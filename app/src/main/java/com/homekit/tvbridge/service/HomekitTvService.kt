@@ -31,8 +31,11 @@ import com.homekit.tvbridge.ui.MainActivity
 import io.github.hapjava.server.impl.StandaloneTvServerFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -64,6 +67,9 @@ class HomekitTvService : Service() {
 
     @Volatile
     private var networkLostSinceStart = false
+
+    @Volatile
+    private var heartbeatJob: Job? = null
 
     @Volatile
     private var jmDns: JmDNS? = null
@@ -186,6 +192,7 @@ class HomekitTvService : Service() {
 
     override fun onDestroy() {
         try {
+            stopHeartbeat()
             unregisterNetworkCallback()
             stopHapServer()
             controlBackend?.shutdown()
@@ -303,6 +310,8 @@ class HomekitTvService : Service() {
             // Auto-detect TV mode (universal flavor), load Sony IRCC codes, and sync state off main thread.
             client.initializeAsync()
             accessory.syncFromDevice()
+
+            startMdnsHeartbeat()
         } catch (t: Throwable) {
             Log.e(tag, "Failed to start HAP Television server", t)
             stopHapServer()
@@ -311,7 +320,53 @@ class HomekitTvService : Service() {
         }
     }
 
+    private fun startMdnsHeartbeat() {
+        heartbeatJob?.cancel()
+        heartbeatJob = serviceScope.launch {
+            while (isActive) {
+                delay(MDNS_HEARTBEAT_INTERVAL_MS)
+                try {
+                    acquireLocksIfNeeded()
+                    val currentIp = findLocalIpv4Address()?.hostAddress
+                    val handle = serverHandle
+                    val dns = jmDns
+
+                    if (currentIp == null || networkLostSinceStart || currentIp != activeAddress || handle == null || dns == null) {
+                        if (currentIp != null) {
+                            networkLostSinceStart = false
+                            Log.i(tag, "mDNS heartbeat detected IP/state change ($currentIp); recreating JmDNS & HAP server")
+                            BridgeState.recordEvent("Heartbeat recovering JmDNS on $currentIp")
+                            serviceScope.launch { startHapServerOnIo() }
+                            return@launch
+                        } else {
+                            Log.w(tag, "mDNS heartbeat: no active LAN IPv4 address")
+                        }
+                        continue
+                    }
+
+                    val ok = handle.reannounceMdns()
+                    if (ok) {
+                        Log.d(tag, "mDNS heartbeat re-announced _hap._tcp.local on $currentIp")
+                    } else {
+                        Log.w(tag, "mDNS heartbeat send failed; recreating JmDNS & HAP server")
+                        BridgeState.recordEvent("mDNS heartbeat failed — recreating JmDNS on $currentIp")
+                        serviceScope.launch { startHapServerOnIo() }
+                        return@launch
+                    }
+                } catch (t: Throwable) {
+                    Log.w(tag, "mDNS heartbeat error", t)
+                }
+            }
+        }
+    }
+
+    private fun stopHeartbeat() {
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+    }
+
     private fun stopHapServer() {
+        stopHeartbeat()
         try {
             serverHandle?.stop()
         } catch (t: Throwable) {
@@ -531,6 +586,7 @@ class HomekitTvService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val HAP_PORT = 9123
         private const val MDNS_HOST_NAME = "sony-homekit-tv"
+        private const val MDNS_HEARTBEAT_INTERVAL_MS = 45_000L
 
         const val ACTION_START = "com.homekit.tvbridge.action.START"
         const val ACTION_STOP = "com.homekit.tvbridge.action.STOP"

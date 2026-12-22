@@ -3,6 +3,7 @@
     <string name="notification_channel_name">HomeKit TV Bridge Service</string>
     <string name="notification_channel_desc">Keeps the HomeKit Television accessory active on the local network</string>
     <string name="tv_display_name">Sony Android TV</string>
+    <string name="btn_battery_opt">Disable Battery Optimization (Recommended)</string>
     <string name="btn_accessibility">Enable Accessibility Control</string>
     <string name="btn_accessibility_enabled">Accessibility Active</string>
     <string name="btn_restart">Restart Service</string>

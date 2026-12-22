@@ -1,11 +1,17 @@
 package com.homekit.tvbridge.ui
 
 import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.widget.ScrollView
@@ -62,6 +68,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         try {
+            updateBatteryOptimizationButton()
             HomekitTvService.refreshUi(this)
         } catch (_: Throwable) {
         }
@@ -69,6 +76,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupButtons(b: ActivityMainBinding) {
         try {
+            b.btnBatteryOpt.setOnClickListener {
+                requestBatteryOptimizationExemption()
+            }
+
             b.btnAccessibility.setOnClickListener {
                 FlavorControlFactory.openAccessibilitySettings(this)
             }
@@ -105,8 +116,36 @@ class MainActivity : AppCompatActivity() {
             }
 
             b.btnRestart.requestFocus()
+            updateBatteryOptimizationButton()
         } catch (t: Throwable) {
             BridgeState.recordCrash("Button setup error", t)
+        }
+    }
+
+    private fun updateBatteryOptimizationButton() {
+        val b = binding ?: return
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        val ignoring = pm.isIgnoringBatteryOptimizations(packageName)
+        b.btnBatteryOpt.visibility = if (ignoring) View.GONE else View.VISIBLE
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun requestBatteryOptimizationExemption() {
+        try {
+            val directIntent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            if (directIntent.resolveActivity(packageManager) != null) {
+                startActivity(directIntent)
+            } else {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        } catch (t: Throwable) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (fallbackErr: Throwable) {
+                BridgeState.recordCrash("Battery optimization settings error", fallbackErr, persist = false)
+            }
         }
     }
 

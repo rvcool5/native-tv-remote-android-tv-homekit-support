@@ -63,7 +63,7 @@
         android:gravity="center"
         android:orientation="vertical"
         android:padding="28dp"
-        app:layout_constraintBottom_toTopOf="@id/rowButtons"
+        app:layout_constraintBottom_toTopOf="@id/btnBatteryOpt"
         app:layout_constraintEnd_toStartOf="@id/cardDetails"
         app:layout_constraintHorizontal_weight="1.15"
         app:layout_constraintStart_toStartOf="parent"
@@ -123,7 +123,7 @@
         android:background="@drawable/bg_card"
         android:orientation="vertical"
         android:padding="28dp"
-        app:layout_constraintBottom_toTopOf="@id/rowButtons"
+        app:layout_constraintBottom_toTopOf="@id/btnBatteryOpt"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintHorizontal_weight="1"
         app:layout_constraintStart_toEndOf="@id/cardPairing"
@@ -223,6 +223,26 @@
                 android:textSize="11sp" />
         </ScrollView>
     </LinearLayout>
+
+    <!-- Recommended Android 9+ Doze exemption prompt -->
+    <Button
+        android:id="@+id/btnBatteryOpt"
+        android:layout_width="wrap_content"
+        android:layout_height="44dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/btn_tv_primary"
+        android:focusable="true"
+        android:fontFamily="sans-serif-medium"
+        android:paddingStart="22dp"
+        android:paddingEnd="22dp"
+        android:text="@string/btn_battery_opt"
+        android:textAllCaps="false"
+        android:textColor="@color/btn_tv_text"
+        android:textSize="13sp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/rowButtons"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
 
     <!-- Bottom D-pad focusable buttons -->
     <LinearLayout
