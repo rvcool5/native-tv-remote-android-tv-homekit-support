@@ -44,7 +44,12 @@ object TvAppLauncher {
         )
         val picked = candidates
             .mapNotNull { it?.trim() }
-            .firstOrNull { it.isNotEmpty() && !it.equals("Android TV HomeKit Bridge", ignoreCase = true) }
+            .firstOrNull {
+                it.isNotEmpty() &&
+                    !it.equals("NativeTV Remote", ignoreCase = true) &&
+                    !it.equals("Android TV HomeKit Bridge", ignoreCase = true) &&
+                    !it.equals("HomeKit TV Bridge", ignoreCase = true)
+            }
             ?: "Smart TV"
         // Keep DNS-SD / HomeKit service label within 63-byte UTF-8 limit.
         return if (picked.toByteArray(Charsets.UTF_8).size <= 63) picked else picked.take(40).trim()

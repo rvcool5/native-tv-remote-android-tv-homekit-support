@@ -66,7 +66,7 @@ object GitHubUpdater {
             val request = Request.Builder()
                 .url(latestApiUrl)
                 .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "HomeKitTvBridge/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "NativeTVRemote/${BuildConfig.VERSION_NAME}")
                 .get()
                 .build()
 
@@ -96,6 +96,9 @@ object GitHubUpdater {
                 var matchedSize = -1L
 
                 if (assets != null) {
+                    var fallbackName: String? = null
+                    var fallbackUrl: String? = null
+                    var fallbackSize = -1L
                     for (i in 0 until assets.length()) {
                         val asset = assets.optJSONObject(i) ?: continue
                         val name = asset.optString("name", "")
@@ -104,11 +107,22 @@ object GitHubUpdater {
                             name.contains(token, ignoreCase = true) &&
                             url.isNotBlank()
                         ) {
-                            matchedName = name
-                            matchedUrl = url
-                            matchedSize = asset.optLong("size", -1L)
-                            break
+                            if (name.startsWith("NativeTVRemote-", ignoreCase = true)) {
+                                matchedName = name
+                                matchedUrl = url
+                                matchedSize = asset.optLong("size", -1L)
+                                break
+                            } else if (fallbackName == null) {
+                                fallbackName = name
+                                fallbackUrl = url
+                                fallbackSize = asset.optLong("size", -1L)
+                            }
                         }
+                    }
+                    if (matchedName == null && fallbackName != null) {
+                        matchedName = fallbackName
+                        matchedUrl = fallbackUrl
+                        matchedSize = fallbackSize
                     }
                 }
 

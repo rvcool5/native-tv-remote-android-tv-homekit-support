@@ -1,4 +1,4 @@
-# Android TV HomeKit Remote (`HomeKit TV Bridge`)
+# NativeTV Remote — Remote for Apple Devices Users
 
 A standalone Android TV app in Kotlin (Android 8.0 / API 26+) that runs a persistent foreground service implementing Apple's **HomeKit Accessory Protocol (HAP) Television** service (`Category 31`, `aid=1`) using **HAP-Java (`io.github.hap-java:hap:2.0.7`)** and **JmDNS**.
 
@@ -8,10 +8,10 @@ Control your Android TV / Google TV directly from the **Apple Home app**, **iOS 
 
 ## Features & Compatibility
 
-- **Native Apple HomeKit Television accessory (`ci=31`)** with linked `TelevisionSpeaker` (`VolumeControlType = RELATIVE` for iPhone hardware volume buttons), `PowerModeSelection` (**View TV Settings**), and `InputSource` services (`Home`, `HDMI 1`–`HDMI 4`, installed TV apps **YouTube**, **Netflix**, **Prime Video**, **JioHotstar**, and **Free TV Memory**)
-- **Persistent foreground service (`START_STICKY`)** with `WifiManager.MulticastLock`, `WifiManager.WifiLock (WIFI_MODE_FULL_LOW_LATENCY on API 29+)`, `PowerManager.PARTIAL_WAKE_LOCK`, 10s active JmDNS TXT/`c#` refresh & IPv4-only mDNS re-announcements, automatic recovery on Wi-Fi/LAN `NetworkCallback` events, Netty `SO_KEEPALIVE` + `TCP_NODELAY` + 15s `ReadTimeoutHandler` with stale channel & HAP EVENT subscription cleanup, and a one-click **Disable Battery Optimization** prompt
+- **Native Apple HomeKit Television accessory (`ci=31`, `aid=1`)** using the TV's real device name (`Settings.Global.DEVICE_NAME`), with linked `TelevisionSpeaker` (`VolumeControlType = RELATIVE` for iPhone hardware volume buttons), `PowerModeSelection` (**View TV Settings**), and sequential `InputSource` entries (`Home`, installed TV apps **YouTube**, **Netflix**, **Prime Video**, **JioHotstar**, **Apple TV**, **Sony LIV**, **Zee5**, **TV Settings**, **Network & Wi-Fi**, `HDMI 1`–`HDMI 4`, and **Kill All Apps & Free Memory** with visible on-screen RAM Toast)
+- **Persistent foreground service (`START_STICKY`)** with native Android `NsdManager` (`mdnsd`, `_hap._tcp`) discovery, `WifiManager.MulticastLock`, `WifiManager.WifiLock (WIFI_MODE_FULL_LOW_LATENCY on API 29+)`, `PowerManager.PARTIAL_WAKE_LOCK`, `ConnectivityManager.NetworkCallback` IP-change recovery, Netty bound to `0.0.0.0:9123` with concurrent sockets (`SO_KEEPALIVE` + `TCP_NODELAY` + 300s idle timeout), and a one-click **Disable Battery Optimization** prompt
 - **Auto-start on boot** (`BOOT_COMPLETED`, `QUICKBOOT_POWERON`, `MY_PACKAGE_REPLACED`)
-- **10-foot Android TV UI** inside a scrollable overscan-safe layout with persistent 8-digit HomeKit pairing code, customizable Sony Bravia `X-Auth-PSK` input (default `1234`, applied immediately), high-contrast color-coded **LAST EVENT** card (`18sp` green/red/info), responsive D-pad controls, and built-in **GitHub Releases auto-updater**
+- **Single-screen 1080p Android TV UI** (no scrolling, no black bars) with scannable `X-HM://` HomeKit QR code, persistent 8-digit pairing code, customizable Sony Bravia `X-Auth-PSK` input (default `1234`, applied immediately), high-contrast color-coded **LAST EVENT** card, D-pad controls, and built-in **GitHub Releases auto-updater**
 - **Dual build flavors:** pure **Sony Bravia** (no Accessibility permission) and **Universal** (auto-detects Sony IP Control, otherwise uses `AudioManager` + `AccessibilityService`)
 - **Tested hardware:** Sony Bravia X8200E (Android 9 / Pie)
 
@@ -36,7 +36,7 @@ Control your Android TV / Google TV directly from the **Apple Home app**, **iOS 
 
 Both APKs are published on the [**Releases**](https://github.com/rvcool5/android-tv-homekit-remote/releases/tag/v1.0.3) page:
 
-| Comparison | `HomeKitTvBridge-sony-v1.0.3.apk` | `HomeKitTvBridge-universal-v1.0.3.apk` |
+| Comparison | `NativeTVRemote-sony-v1.0.3.apk` | `NativeTVRemote-universal-v1.0.3.apk` |
 | :--- | :--- | :--- |
 | **Gradle Flavor** | `sony` | `universal` |
 | **Best For** | Sony Bravia Android TVs only | Any Android TV / Google TV (Nvidia Shield, Chromecast, TCL, Hisense, Philips, Mi Box, Sony) |
@@ -59,11 +59,11 @@ On your Sony Bravia Android TV:
 4. *(Recommended for Power On from Apple Home)* Enable **Remote start** under **Settings → Network & Internet → Remote start**.
 5. Install the APK via ADB (or sideload with a file manager):
    ```bash
-   adb install -r HomeKitTvBridge-sony-v1.0.3.apk
+   adb install -r NativeTVRemote-sony-v1.0.3.apk
    # or
-   adb install -r HomeKitTvBridge-universal-v1.0.3.apk
+   adb install -r NativeTVRemote-universal-v1.0.3.apk
    ```
-6. Launch **HomeKit TV Bridge** from your TV's Apps row.
+6. Launch **NativeTV Remote** from your TV's Apps row.
 7. Confirm the top-right status pill reads **RUNNING** and press **Test TV Control** to verify `Power`, `Vol`, `Mute`, and IRCC code loading (`getRemoteControllerInfo`).
 
 ### Local Sony Endpoints Used
@@ -80,14 +80,14 @@ All requests are sent locally to `127.0.0.1` with header `X-Auth-PSK: <configure
 
 On non-Sony Android TV / Google TV devices (or Sony TVs without IP Control enabled):
 
-1. Install **`HomeKitTvBridge-universal-v1.0.3.apk`**:
+1. Install **`NativeTVRemote-universal-v1.0.3.apk`**:
    ```bash
-   adb install -r HomeKitTvBridge-universal-v1.0.3.apk
+   adb install -r NativeTVRemote-universal-v1.0.3.apk
    ```
-2. Launch **HomeKit TV Bridge**. On startup it probes `http://127.0.0.1/sony/system`; when no Sony API responds, it automatically switches to **Universal Android TV** mode.
+2. Launch **NativeTV Remote**. On startup it probes `http://127.0.0.1/sony/system`; when no Sony API responds, it automatically switches to **Universal Android TV** mode.
 3. Click **Enable Accessibility Control** on the TV screen (opens **Settings → Accessibility**).
-4. Select **HomeKit TV Remote Control** and toggle it **On**.
-5. Return to **HomeKit TV Bridge** — the button updates to **Accessibility Active ✓**.
+4. Select **NativeTV Remote Control** and toggle it **On**.
+5. Return to **NativeTV Remote** — the button updates to **Accessibility Active ✓**.
 
 > **Note:** Volume, mute, and Play/Pause work via `AudioManager` even before enabling Accessibility. The Accessibility Service is only used for D-pad navigation, Select, Back, Home, and Sleep.
 
@@ -97,10 +97,9 @@ On non-Sony Android TV / Google TV devices (or Sony TVs without IP Control enabl
 
 Make sure your iPhone/iPad and Android TV are on the **same local Wi-Fi / LAN subnet** (multicast/mDNS must not be blocked by AP isolation or VLANs).
 
-1. Launch **HomeKit TV Bridge** on the TV so the 8-digit pairing code (`XXX-XX-XXX`) is displayed.
-2. On your iPhone or iPad, open the **Apple Home** app.
-3. Tap **+** → **Add Accessory** → **More options…**.
-4. Select **Sony Android TV** from the discovered accessories list.
+1. Launch **NativeTV Remote** on the TV so the QR code and 8-digit pairing code (`XXX-XX-XXX`) are displayed.
+2. On your iPhone or iPad, scan the **QR code** directly with the Camera app or open **Apple Home** → **+** → **Add Accessory**.
+3. If adding manually, tap **More options…** and select your TV (displayed with its real device name, e.g. *Sony BRAVIA 4K*).
 5. Tap **Add Anyway** if iOS displays an *Uncertified Accessory* prompt.
 6. Enter the **8-digit code** shown on your TV screen.
 7. Assign a room and customize input names (`Home`, `HDMI 1`–`HDMI 4`).

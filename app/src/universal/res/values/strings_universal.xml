@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_label">HomeKit TV Remote Control</string>
-    <string name="accessibility_service_description">Allows Apple HomeKit remote keys (Up, Down, Left, Right, Select, Back, Home) to navigate Universal Android TV / Google TV screens without IP Control.</string>
+    <string name="accessibility_service_label">NativeTV Remote Control</string>
+    <string name="accessibility_service_description">Allows NativeTV Remote (Apple HomeKit / iPhone Control Center Remote) to navigate Android TV / Google TV screens without IP Control.</string>
 </resources>

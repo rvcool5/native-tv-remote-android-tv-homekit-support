@@ -583,7 +583,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(Color.parseColor("#FCA5A5"))
                 textSize = 13f
                 typeface = android.graphics.Typeface.MONOSPACE
-                text = "HomeKit TV Bridge Startup Error:\n\n${BridgeState.formatThrowable(throwable)}"
+                text = "NativeTV Remote Startup Error:\n\n${BridgeState.formatThrowable(throwable)}"
             }
             scroll.addView(text)
             setContentView(scroll)

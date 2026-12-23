@@ -428,7 +428,7 @@ class HomekitTvService : Service() {
             val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
             if (wifiManager != null) {
                 if (multicastLock == null) {
-                    multicastLock = wifiManager.createMulticastLock("HomeKitTvBridge:mDNS").apply {
+                    multicastLock = wifiManager.createMulticastLock("NativeTVRemote:mDNS").apply {
                         setReferenceCounted(false)
                     }
                 }
@@ -444,7 +444,7 @@ class HomekitTvService : Service() {
                     }
                     wifiLock = wifiManager.createWifiLock(
                         wifiMode,
-                        "HomeKitTvBridge:WifiLock"
+                        "NativeTVRemote:WifiLock"
                     ).apply {
                         setReferenceCounted(false)
                     }
@@ -463,7 +463,7 @@ class HomekitTvService : Service() {
                 if (wakeLock == null) {
                     wakeLock = powerManager.newWakeLock(
                         PowerManager.PARTIAL_WAKE_LOCK,
-                        "HomeKitTvBridge:HAP"
+                        "NativeTVRemote:HAP"
                     ).apply {
                         setReferenceCounted(false)
                     }

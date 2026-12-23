@@ -74,16 +74,26 @@ android {
         create("sony") {
             dimension = "mode"
             buildConfigField("boolean", "UNIVERSAL_MODE", "false")
-            resValue("string", "app_name", "Android TV HomeKit Bridge")
+            resValue("string", "app_name", "NativeTV Remote")
             resValue("string", "app_subtitle", "Remote for Apple Devices Users • Sony Bravia Edition")
             versionNameSuffix = "-sony"
         }
         create("universal") {
             dimension = "mode"
             buildConfigField("boolean", "UNIVERSAL_MODE", "true")
-            resValue("string", "app_name", "Android TV HomeKit Bridge")
+            resValue("string", "app_name", "NativeTV Remote")
             resValue("string", "app_subtitle", "Remote for Apple Devices Users")
             versionNameSuffix = "-universal"
+        }
+    }
+
+    applicationVariants.all {
+        val variant = this
+        val flavor = variant.flavorName
+        val ver = variant.versionName.substringBefore('-')
+        outputs.all {
+            val output = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
+            output.outputFileName = "NativeTVRemote-$flavor-v$ver.apk"
         }
     }
 

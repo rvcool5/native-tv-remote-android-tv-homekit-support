@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="notification_channel_name">Android TV HomeKit Bridge Service</string>
-    <string name="notification_channel_desc">Keeps the HomeKit Television accessory active on the local network</string>
-    <string name="tv_display_name">Android TV HomeKit Bridge</string>
+    <string name="notification_channel_name">NativeTV Remote Service</string>
+    <string name="notification_channel_desc">Keeps the Apple HomeKit Television accessory active on the local network</string>
+    <string name="tv_display_name">NativeTV Remote</string>
     <string name="btn_battery_opt">Disable Battery Optimization</string>
     <string name="btn_accessibility">Enable Accessibility</string>
     <string name="btn_accessibility_enabled">Accessibility Active</string>
@@ -17,7 +17,7 @@
     <string name="confirm_reset_title">Reset HomeKit Pairings?</string>
     <string name="confirm_reset_message">All paired Apple Home controllers will be removed and a fresh pairing session will be advertised. The 8-digit pairing code will remain available on this screen.</string>
     <string name="install_permission_title">Allow App Updates</string>
-    <string name="install_permission_message">To install the downloaded APK, enable \"Install unknown apps\" for Android TV HomeKit Bridge in Settings, then press Update Available again.</string>
+    <string name="install_permission_message">To install the downloaded APK, enable \"Install unknown apps\" for NativeTV Remote in Settings, then press Update Available again.</string>
     <string name="open_settings">Open Settings</string>
     <string name="cancel">Cancel</string>
     <string name="reset">Reset</string>

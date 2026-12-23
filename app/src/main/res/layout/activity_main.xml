@@ -162,7 +162,7 @@
                     android:ellipsize="end"
                     android:gravity="center"
                     android:maxLines="2"
-                    android:text="Scan QR or add Android TV HomeKit Bridge in Apple Home"
+                    android:text="Scan QR or add your TV in Apple Home"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
 

@@ -13,9 +13,10 @@
     <path
         android:fillColor="#0B0F17"
         android:pathData="M26,41h56v28H26z" />
+    <!-- Minimalist play / remote glyph -->
     <path
         android:fillColor="#F8FAFC"
-        android:pathData="M54,46l11,9h-3v10h-16V55h-3z" />
+        android:pathData="M46,47L66,55L46,63z" />
     <path
         android:fillColor="#38BDF8"
         android:pathData="M40,80h28v4H40z" />
