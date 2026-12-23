@@ -271,6 +271,7 @@ class HomekitTvService : Service() {
         }
         val newBackend = FlavorControlFactory.create(applicationContext)
         val newTv = SonyTelevisionAccessory(
+            context = applicationContext,
             backend = newBackend,
             initialName = getString(R.string.tv_display_name)
         )

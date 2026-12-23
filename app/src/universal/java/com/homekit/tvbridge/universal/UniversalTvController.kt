@@ -8,6 +8,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import com.homekit.tvbridge.control.MediaKeyHelper
+import com.homekit.tvbridge.control.TvAppLauncher
 import com.homekit.tvbridge.control.TvControlBackend
 import com.homekit.tvbridge.state.BridgeState
 import io.github.hapjava.characteristics.impl.television.RemoteKeyEnum
@@ -114,12 +115,25 @@ class UniversalTvController(
     }
 
     override fun setInput(identifier: Int) {
-        if (identifier == 1) {
-            val service = TvRemoteAccessibilityService.instance
-            requireService(service, "Home") { home() }
-        } else {
-            BridgeState.recordEvent("HDMI switching requires Sony IP Control (port ${identifier - 1})")
+        when (identifier) {
+            TvAppLauncher.INPUT_ID_HOME -> {
+                val service = TvRemoteAccessibilityService.instance
+                requireService(service, "Home") { home() }
+            }
+            TvAppLauncher.INPUT_ID_FREE_MEMORY -> TvAppLauncher.freeTvMemoryAsync(appContext)
+            else -> {
+                val app = TvAppLauncher.findAppByIdentifier(identifier)
+                if (app != null) {
+                    TvAppLauncher.launchApp(appContext, app)
+                } else {
+                    BridgeState.recordEvent("HDMI switching requires Sony IP Control (port ${identifier - 1})")
+                }
+            }
         }
+    }
+
+    override fun openTvSettings() {
+        TvAppLauncher.openTvSettings(appContext)
     }
 
     override fun getPowerStatusSync(): Boolean? = true

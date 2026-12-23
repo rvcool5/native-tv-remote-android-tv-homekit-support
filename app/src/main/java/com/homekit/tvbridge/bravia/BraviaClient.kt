@@ -244,6 +244,12 @@ class BraviaClient(
 
     fun stepVolume(increment: Boolean) {
         executor.execute {
+            val irccKey = if (increment) "VolumeUp" else "VolumeDown"
+            val match = resolveIrcc(irccKey)
+            if (match != null && sendIrcc(irccKey, match.first, match.second)) {
+                return@execute
+            }
+
             val delta = if (increment) "+1" else "-1"
             val params = JSONArray().put(
                 JSONObject()
@@ -253,13 +259,6 @@ class BraviaClient(
             val result = postJsonRpc(audioUrl, "setAudioVolume", params)
             if (result != null && result.optJSONArray("error") == null) {
                 BridgeState.recordEvent("Volume $delta -> HTTP 200 OK")
-                return@execute
-            }
-
-            val irccKey = if (increment) "VolumeUp" else "VolumeDown"
-            val match = resolveIrcc(irccKey)
-            if (match != null) {
-                sendIrcc(irccKey, match.first, match.second)
             } else {
                 BridgeState.recordEvent("Volume $delta failed")
             }

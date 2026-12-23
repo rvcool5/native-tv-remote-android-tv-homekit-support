@@ -5,20 +5,20 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_primary"
-    android:clipToPadding="false"
+    android:clipToPadding="true"
     android:fillViewport="true"
     android:overScrollMode="ifContentScrolls"
+    android:paddingStart="40dp"
+    android:paddingTop="28dp"
+    android:paddingEnd="40dp"
+    android:paddingBottom="28dp"
     android:scrollbars="vertical">
 
-    <!-- 1080p / 720p Android TV safe overscan margins (~5%) -->
+    <!-- Content inside safe Android TV overscan margins -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:paddingStart="48dp"
-        android:paddingTop="28dp"
-        android:paddingEnd="48dp"
-        android:paddingBottom="28dp">
+        android:orientation="vertical">
 
         <!-- Header Row -->
         <LinearLayout
@@ -30,39 +30,44 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="16dp"
+                android:layout_marginEnd="12dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
                 <TextView
                     android:id="@+id/tvTitle"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
                     android:letterSpacing="0.01"
+                    android:maxLines="1"
                     android:text="@string/app_name"
                     android:textColor="@color/text_primary"
-                    android:textSize="28sp" />
+                    android:textSize="24sp" />
 
                 <TextView
                     android:id="@+id/tvSubtitle"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Apple HomeKit Television Accessory • Sony Bravia &amp; Android TV Bridge"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="Apple HomeKit TV Accessory • Sony Bravia &amp; Android TV"
                     android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/tvVersionBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="12dp"
+                android:layout_marginEnd="10dp"
                 android:fontFamily="monospace"
-                android:text="v1.0.2"
+                android:maxLines="1"
+                android:text="v1.0.3"
                 android:textColor="@color/text_muted"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/tvStatusPill"
@@ -71,13 +76,14 @@
                 android:background="@drawable/bg_status_pill"
                 android:fontFamily="sans-serif-medium"
                 android:letterSpacing="0.08"
-                android:paddingStart="18dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="18dp"
-                android:paddingBottom="8dp"
+                android:maxLines="1"
+                android:paddingStart="16dp"
+                android:paddingTop="7dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="7dp"
                 android:text="STARTING"
                 android:textColor="#08101C"
-                android:textSize="13sp" />
+                android:textSize="12sp" />
         </LinearLayout>
 
         <!-- Top Two Cards: Pairing Code | Service Status + Editable PSK -->
@@ -111,15 +117,26 @@
 
                 <TextView
                     android:id="@+id/tvPairingCode"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:layout_marginTop="10dp"
+                    android:autoSizeMaxTextSize="44sp"
+                    android:autoSizeMinTextSize="20sp"
+                    android:autoSizeStepGranularity="2sp"
+                    android:autoSizeTextType="uniform"
                     android:fontFamily="monospace"
-                    android:letterSpacing="0.06"
+                    android:gravity="center"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:singleLine="true"
                     android:text="--- -- ---"
                     android:textColor="@color/text_primary"
                     android:textSize="44sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    app:autoSizeMaxTextSize="44sp"
+                    app:autoSizeMinTextSize="20sp"
+                    app:autoSizeStepGranularity="2sp"
+                    app:autoSizeTextType="uniform" />
 
                 <TextView
                     android:id="@+id/tvPairingHint"

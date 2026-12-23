@@ -1,7 +1,9 @@
 package com.homekit.tvbridge.hap
 
+import android.content.Context
 import android.util.Log
 import com.homekit.tvbridge.BuildConfig
+import com.homekit.tvbridge.control.TvAppLauncher
 import com.homekit.tvbridge.control.TvControlBackend
 import com.homekit.tvbridge.state.BridgeState
 import io.github.hapjava.accessories.InputSourceAccessory
@@ -46,6 +48,7 @@ import java.util.concurrent.atomic.AtomicReference
  * (which causes iOS to reject pairing with OSStatus 200500).
  */
 class SonyTelevisionAccessory(
+    private val context: Context,
     private val backend: TvControlBackend,
     initialName: String = "Sony Android TV",
     private val serialNumber: String = "SONY-HAP-0001"
@@ -300,6 +303,7 @@ class SonyTelevisionAccessory(
         override fun setVolumeSelector(selector: VolumeSelectorEnum): CompletableFuture<Void> {
             val increment = selector == VolumeSelectorEnum.INCREMENT
             Log.i(tag, "HomeKit VolumeSelector -> $selector")
+            BridgeState.recordEvent("HomeKit Volume -> ${if (increment) "UP" else "DOWN"}")
             val updated = (speakerVolume.get() + if (increment) 1 else -1).coerceIn(0, 100)
             speakerVolume.set(updated)
             backend.stepVolume(increment)
@@ -307,8 +311,9 @@ class SonyTelevisionAccessory(
             return CompletableFuture.completedFuture(null)
         }
 
+        // RELATIVE lets iOS Control Center Remote bind the iPhone's hardware Volume Up/Down buttons.
         override fun getVolumeControlType(): CompletableFuture<VolumeControlTypeEnum> =
-            CompletableFuture.completedFuture(VolumeControlTypeEnum.ABSOLUTE)
+            CompletableFuture.completedFuture(VolumeControlTypeEnum.RELATIVE)
 
         override fun subscribeVolumeControlType(callback: HomekitCharacteristicChangeCallback) {
             volumeTypeCallback = callback
@@ -319,13 +324,44 @@ class SonyTelevisionAccessory(
         }
     }
 
-    private val inputSources: List<TvInputSource> = listOf(
-        TvInputSource(1, "Home", InputSourceTypeEnum.HOME_SCREEN),
-        TvInputSource(2, "HDMI 1", InputSourceTypeEnum.HDMI),
-        TvInputSource(3, "HDMI 2", InputSourceTypeEnum.HDMI),
-        TvInputSource(4, "HDMI 3", InputSourceTypeEnum.HDMI),
-        TvInputSource(5, "HDMI 4", InputSourceTypeEnum.HDMI)
-    )
+    private val inputSources: List<TvInputSource> = buildList {
+        add(TvInputSource(TvAppLauncher.INPUT_ID_HOME, "Home", InputSourceTypeEnum.HOME_SCREEN))
+        add(TvInputSource(TvAppLauncher.INPUT_ID_HDMI_1, "HDMI 1", InputSourceTypeEnum.HDMI))
+        add(TvInputSource(TvAppLauncher.INPUT_ID_HDMI_2, "HDMI 2", InputSourceTypeEnum.HDMI))
+        add(TvInputSource(TvAppLauncher.INPUT_ID_HDMI_3, "HDMI 3", InputSourceTypeEnum.HDMI))
+        add(TvInputSource(TvAppLauncher.INPUT_ID_HDMI_4, "HDMI 4", InputSourceTypeEnum.HDMI))
+
+        // Only expose installed TV streaming apps so Apple Home's Input picker stays clean.
+        for (app in TvAppLauncher.getInstalledApps(context)) {
+            add(
+                TvInputSource(
+                    inputId = app.identifier,
+                    initialLabel = app.displayName,
+                    sourceType = InputSourceTypeEnum.APPLICATION,
+                    deviceType = InputDeviceTypeEnum.PLAYBACK
+                )
+            )
+        }
+
+        // Utility action to clear background TV apps and report freed memory in Last Event.
+        add(
+            TvInputSource(
+                inputId = TvAppLauncher.INPUT_ID_FREE_MEMORY,
+                initialLabel = "Free TV Memory",
+                sourceType = InputSourceTypeEnum.APPLICATION,
+                deviceType = InputDeviceTypeEnum.OTHER
+            )
+        )
+    }
+
+    private val inputLabelsById: Map<Int, String> = mapOf(
+        TvAppLauncher.INPUT_ID_HOME to "Home",
+        TvAppLauncher.INPUT_ID_HDMI_1 to "HDMI 1",
+        TvAppLauncher.INPUT_ID_HDMI_2 to "HDMI 2",
+        TvAppLauncher.INPUT_ID_HDMI_3 to "HDMI 3",
+        TvAppLauncher.INPUT_ID_HDMI_4 to "HDMI 4",
+        TvAppLauncher.INPUT_ID_FREE_MEMORY to "Free TV Memory"
+    ) + TvAppLauncher.SUPPORTED_APPS.associate { it.identifier to it.displayName }
 
     private val speakerService: TelevisionSpeakerService by lazy {
         TelevisionSpeakerService(speakerAccessory)
@@ -393,19 +429,20 @@ class SonyTelevisionAccessory(
         CompletableFuture.completedFuture(activeIdentifier.get())
 
     override fun setActiveIdentifier(identifier: Int): CompletableFuture<Void> {
-        val validId = if (identifier in 1..5) identifier else 1
-        activeIdentifier.set(validId)
-        val inputName = when (validId) {
-            1 -> "Home"
-            2 -> "HDMI 1"
-            3 -> "HDMI 2"
-            4 -> "HDMI 3"
-            5 -> "HDMI 4"
-            else -> "Input $validId"
-        }
+        val validId = if (inputLabelsById.containsKey(identifier)) identifier else TvAppLauncher.INPUT_ID_HOME
+        val inputName = inputLabelsById[validId] ?: "Input $validId"
         BridgeState.recordEvent("HomeKit Input -> $inputName (#$validId)")
-        backend.setInput(validId)
-        activeIdCallback?.changed()
+
+        if (validId == TvAppLauncher.INPUT_ID_FREE_MEMORY) {
+            backend.setInput(validId)
+            // Keep Home selected so "Free TV Memory" can be tapped again anytime.
+            activeIdentifier.set(TvAppLauncher.INPUT_ID_HOME)
+            activeIdCallback?.changed()
+        } else {
+            activeIdentifier.set(validId)
+            backend.setInput(validId)
+            activeIdCallback?.changed()
+        }
         return CompletableFuture.completedFuture(null)
     }
 
@@ -453,7 +490,12 @@ class SonyTelevisionAccessory(
 
     override fun setPowerMode(mode: PowerModeEnum): CompletableFuture<Void> {
         Log.i(tag, "HomeKit PowerMode -> $mode")
-        BridgeState.recordEvent("HomeKit PowerMode -> $mode")
+        if (mode == PowerModeEnum.SHOW) {
+            BridgeState.recordEvent("HomeKit View TV Settings -> Opening Settings")
+            backend.openTvSettings()
+        } else {
+            BridgeState.recordEvent("HomeKit PowerMode -> $mode")
+        }
         return CompletableFuture.completedFuture(null)
     }
 

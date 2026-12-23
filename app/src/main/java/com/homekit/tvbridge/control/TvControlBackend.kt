@@ -16,6 +16,7 @@ interface TvControlBackend {
     fun stepVolume(increment: Boolean)
     fun setMute(muted: Boolean)
     fun setInput(identifier: Int)
+    fun openTvSettings()
     fun getPowerStatusSync(): Boolean?
     fun getVolumeInfoSync(): Pair<Int, Boolean>?
     fun testApiAsync()

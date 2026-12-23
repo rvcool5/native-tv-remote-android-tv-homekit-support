@@ -68,12 +68,26 @@ class SonyTvBackend(
 
     override fun setInput(identifier: Int) {
         when (identifier) {
-            1 -> braviaClient.goHome()
-            2 -> braviaClient.setHdmiInput(1)
-            3 -> braviaClient.setHdmiInput(2)
-            4 -> braviaClient.setHdmiInput(3)
-            5 -> braviaClient.setHdmiInput(4)
-            else -> braviaClient.goHome()
+            TvAppLauncher.INPUT_ID_HOME -> braviaClient.goHome()
+            TvAppLauncher.INPUT_ID_HDMI_1 -> braviaClient.setHdmiInput(1)
+            TvAppLauncher.INPUT_ID_HDMI_2 -> braviaClient.setHdmiInput(2)
+            TvAppLauncher.INPUT_ID_HDMI_3 -> braviaClient.setHdmiInput(3)
+            TvAppLauncher.INPUT_ID_HDMI_4 -> braviaClient.setHdmiInput(4)
+            TvAppLauncher.INPUT_ID_FREE_MEMORY -> TvAppLauncher.freeTvMemoryAsync(context)
+            else -> {
+                val app = TvAppLauncher.findAppByIdentifier(identifier)
+                if (app != null) {
+                    TvAppLauncher.launchApp(context, app)
+                } else {
+                    braviaClient.goHome()
+                }
+            }
+        }
+    }
+
+    override fun openTvSettings() {
+        TvAppLauncher.openTvSettings(context) {
+            braviaClient.sendRemoteKey("Settings", "Settings", "ActionMenu", "Options")
         }
     }
 

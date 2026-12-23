@@ -80,6 +80,8 @@ private class AutoDetectTvBackend(
 
     override fun setInput(identifier: Int) = active.setInput(identifier)
 
+    override fun openTvSettings() = active.openTvSettings()
+
     override fun getPowerStatusSync(): Boolean? = active.getPowerStatusSync()
 
     override fun getVolumeInfoSync(): Pair<Int, Boolean>? = active.getVolumeInfoSync()

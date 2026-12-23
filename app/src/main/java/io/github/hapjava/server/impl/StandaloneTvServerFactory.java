@@ -32,7 +32,7 @@ import javax.jmdns.impl.constants.DNSRecordType;
 public final class StandaloneTvServerFactory {
 
     public static final int CATEGORY_TELEVISION = 31;
-    private static final int INITIAL_CONFIG_INDEX = 2;
+    private static final int INITIAL_CONFIG_INDEX = 3;
     private static final int MAX_CONFIG_INDEX = 65534;
     private static final int ANNOUNCE_TTL_SECONDS = 120;
 
