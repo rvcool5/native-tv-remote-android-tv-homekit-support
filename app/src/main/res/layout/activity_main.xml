@@ -1,607 +1,624 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/rootScroll"
+    android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_primary"
-    android:clipToPadding="true"
-    android:fillViewport="true"
-    android:overScrollMode="ifContentScrolls"
-    android:paddingStart="40dp"
-    android:paddingTop="28dp"
-    android:paddingEnd="40dp"
-    android:paddingBottom="28dp"
-    android:scrollbars="vertical">
+    android:orientation="vertical"
+    android:paddingStart="36dp"
+    android:paddingTop="20dp"
+    android:paddingEnd="36dp"
+    android:paddingBottom="18dp">
 
-    <!-- Content inside safe Android TV overscan margins -->
+    <!-- Header Row -->
     <LinearLayout
+        android:id="@+id/headerRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical">
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <!-- Header Row -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.01"
+                android:maxLines="1"
+                android:text="@string/app_name"
+                android:textColor="@color/text_primary"
+                android:textSize="22sp" />
+
+            <TextView
+                android:id="@+id/tvSubtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/app_subtitle"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvVersionBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="10dp"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:text="v1.0.3"
+            android:textColor="@color/text_muted"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/tvStatusPill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_status_pill"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.08"
+            android:maxLines="1"
+            android:paddingStart="16dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="6dp"
+            android:text="STARTING"
+            android:textColor="#08101C"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Main Two Cards Side-by-Side (fills remaining top portion of 16:9 screen) -->
+    <LinearLayout
+        android:id="@+id/rowCards"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_weight="0.95"
+        android:baselineAligned="false"
+        android:orientation="horizontal">
+
+        <!-- Hero Pairing Code + Scannable X-HM:// QR Code Card -->
+        <LinearLayout
+            android:id="@+id/cardPairing"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1.05"
+            android:background="@drawable/bg_card"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="12dp">
+
+            <!-- Crisp 130x130dp QR code with 8dp solid white border -->
+            <ImageView
+                android:id="@+id/ivPairingQr"
+                android:layout_width="130dp"
+                android:layout_height="130dp"
+                android:layout_marginEnd="14dp"
+                android:background="#FFFFFF"
+                android:contentDescription="HomeKit pairing QR code"
+                android:padding="8dp"
+                android:scaleType="fitCenter" />
+
+            <!-- Pairing Code & Status Text -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="0.12"
+                    android:maxLines="1"
+                    android:text="HOMEKIT PAIRING CODE"
+                    android:textColor="@color/accent_blue"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/tvPairingCode"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="4dp"
+                    android:autoSizeMaxTextSize="36sp"
+                    android:autoSizeMinTextSize="18sp"
+                    android:autoSizeStepGranularity="2sp"
+                    android:autoSizeTextType="uniform"
+                    android:fontFamily="monospace"
+                    android:gravity="center"
+                    android:letterSpacing="0.02"
+                    android:maxLines="1"
+                    android:singleLine="true"
+                    android:text="--- -- ---"
+                    android:textColor="@color/text_primary"
+                    android:textSize="36sp"
+                    android:textStyle="bold"
+                    app:autoSizeMaxTextSize="36sp"
+                    app:autoSizeMinTextSize="18sp"
+                    app:autoSizeStepGranularity="2sp"
+                    app:autoSizeTextType="uniform" />
+
+                <TextView
+                    android:id="@+id/tvPairingHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:text="Scan QR or add Android TV HomeKit Bridge in Apple Home"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/tvPairedState"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:text="Waiting to advertise…"
+                    android:textColor="@color/text_muted"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Service Status & Editable Sony PSK Card -->
+        <LinearLayout
+            android:id="@+id/cardDetails"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1.15"
+            android:background="@drawable/bg_card"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingStart="18dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.14"
+                android:maxLines="1"
+                android:text="SERVICE STATUS &amp; SONY PSK"
+                android:textColor="@color/accent_blue"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvMode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:text="Mode: Initializing…"
+                android:textColor="@color/status_running"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvEndpoint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:text="HAP Endpoint: —"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvMac"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:text="Accessory ID: —"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvTargetApi"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:text="Target API: http://127.0.0.1/sony/*"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp" />
+
+            <!-- Editable Sony Bravia PSK Row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:fontFamily="monospace"
+                    android:text="PSK:"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <EditText
+                    android:id="@+id/etPsk"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_input_tv"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"
+                    android:fontFamily="monospace"
+                    android:hint="@string/psk_hint"
+                    android:imeOptions="actionDone"
+                    android:importantForAutofill="no"
+                    android:inputType="textNoSuggestions"
+                    android:maxLines="1"
+                    android:minHeight="38dp"
+                    android:paddingStart="12dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="6dp"
+                    android:singleLine="true"
+                    android:text="1234"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="14sp" />
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/btnSavePsk"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/btn_tv_primary"
+                    android:ellipsize="end"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:minWidth="88dp"
+                    android:minHeight="38dp"
+                    android:paddingStart="14dp"
+                    android:paddingTop="7dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="7dp"
+                    android:singleLine="true"
+                    android:text="@string/btn_save_psk"
+                    android:textAllCaps="false"
+                    android:textColor="@color/btn_tv_text"
+                    android:textSize="12sp"
+                    app:backgroundTint="@null" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvPskStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:ellipsize="end"
+                android:fontFamily="monospace"
+                android:maxLines="1"
+                android:text="Active Header: X-Auth-PSK: 1234 (blank defaults to 1234)"
+                android:textColor="@color/text_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Compact High-Contrast Color-Coded LAST EVENT Card (non-scrolling, 6–8 entries) -->
+    <LinearLayout
+        android:id="@+id/cardLastEvent"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_weight="0.90"
+        android:background="@drawable/bg_last_event_card"
+        android:orientation="vertical"
+        android:paddingStart="16dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp">
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <LinearLayout
+            <TextView
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="12dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tvTitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:fontFamily="sans-serif-medium"
-                    android:letterSpacing="0.01"
-                    android:maxLines="1"
-                    android:text="@string/app_name"
-                    android:textColor="@color/text_primary"
-                    android:textSize="24sp" />
-
-                <TextView
-                    android:id="@+id/tvSubtitle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:ellipsize="end"
-                    android:maxLines="2"
-                    android:text="Apple HomeKit TV Accessory • Sony Bravia &amp; Android TV"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/tvVersionBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="10dp"
-                android:fontFamily="monospace"
-                android:maxLines="1"
-                android:text="v1.0.3"
-                android:textColor="@color/text_muted"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/tvStatusPill"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/bg_status_pill"
                 android:fontFamily="sans-serif-medium"
-                android:letterSpacing="0.08"
-                android:maxLines="1"
-                android:paddingStart="16dp"
-                android:paddingTop="7dp"
-                android:paddingEnd="16dp"
-                android:paddingBottom="7dp"
-                android:text="STARTING"
-                android:textColor="#08101C"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <!-- Top Two Cards: Pairing Code | Service Status + Editable PSK -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:baselineAligned="false"
-            android:orientation="horizontal">
-
-            <!-- Hero Pairing Code Card -->
-            <LinearLayout
-                android:id="@+id/cardPairing"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="10dp"
-                android:layout_weight="1.05"
-                android:background="@drawable/bg_card"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:padding="22dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:letterSpacing="0.14"
-                    android:text="HOMEKIT PAIRING CODE"
-                    android:textColor="@color/accent_blue"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvPairingCode"
-                    android:layout_width="match_parent"
-                    android:layout_height="56dp"
-                    android:layout_marginTop="10dp"
-                    android:autoSizeMaxTextSize="44sp"
-                    android:autoSizeMinTextSize="20sp"
-                    android:autoSizeStepGranularity="2sp"
-                    android:autoSizeTextType="uniform"
-                    android:fontFamily="monospace"
-                    android:gravity="center"
-                    android:letterSpacing="0.04"
-                    android:maxLines="1"
-                    android:singleLine="true"
-                    android:text="--- -- ---"
-                    android:textColor="@color/text_primary"
-                    android:textSize="44sp"
-                    android:textStyle="bold"
-                    app:autoSizeMaxTextSize="44sp"
-                    app:autoSizeMinTextSize="20sp"
-                    app:autoSizeStepGranularity="2sp"
-                    app:autoSizeTextType="uniform" />
-
-                <TextView
-                    android:id="@+id/tvPairingHint"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:gravity="center"
-                    android:lineSpacingExtra="3dp"
-                    android:text="Apple Home → Add Accessory → More options… → Sony Android TV"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvPairedState"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:fontFamily="sans-serif-medium"
-                    android:gravity="center"
-                    android:text="Waiting to advertise…"
-                    android:textColor="@color/text_muted"
-                    android:textSize="14sp" />
-            </LinearLayout>
-
-            <!-- Service Details + Editable Sony PSK Card -->
-            <LinearLayout
-                android:id="@+id/cardDetails"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginStart="10dp"
-                android:layout_weight="1.15"
-                android:background="@drawable/bg_card"
-                android:orientation="vertical"
-                android:padding="22dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="sans-serif-medium"
-                    android:letterSpacing="0.14"
-                    android:text="SERVICE STATUS &amp; SONY PSK"
-                    android:textColor="@color/accent_blue"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvMode"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:fontFamily="monospace"
-                    android:text="Mode: Initializing…"
-                    android:textColor="@color/status_running"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:id="@+id/tvEndpoint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:fontFamily="monospace"
-                    android:text="HAP Endpoint: —"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:id="@+id/tvMac"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:fontFamily="monospace"
-                    android:text="Accessory ID: —"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-
-                <TextView
-                    android:id="@+id/tvTargetApi"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:fontFamily="monospace"
-                    android:text="Target API: http://127.0.0.1/sony/*"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-
-                <!-- Editable Sony Bravia PSK Row -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="10dp"
-                        android:fontFamily="monospace"
-                        android:text="X-Auth-PSK:"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="13sp" />
-
-                    <EditText
-                        android:id="@+id/etPsk"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="10dp"
-                        android:layout_weight="1"
-                        android:background="@drawable/bg_input_tv"
-                        android:focusable="true"
-                        android:focusableInTouchMode="true"
-                        android:fontFamily="monospace"
-                        android:hint="@string/psk_hint"
-                        android:imeOptions="actionDone"
-                        android:importantForAutofill="no"
-                        android:inputType="textNoSuggestions"
-                        android:maxLines="1"
-                        android:minHeight="44dp"
-                        android:paddingStart="14dp"
-                        android:paddingTop="8dp"
-                        android:paddingEnd="14dp"
-                        android:paddingBottom="8dp"
-                        android:singleLine="true"
-                        android:text="1234"
-                        android:textColor="@color/text_primary"
-                        android:textColorHint="@color/text_muted"
-                        android:textSize="15sp" />
-
-                    <androidx.appcompat.widget.AppCompatButton
-                        android:id="@+id/btnSavePsk"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="@drawable/btn_tv_primary"
-                        android:ellipsize="end"
-                        android:focusable="true"
-                        android:fontFamily="sans-serif-medium"
-                        android:maxLines="1"
-                        android:minWidth="104dp"
-                        android:minHeight="44dp"
-                        android:paddingStart="18dp"
-                        android:paddingTop="10dp"
-                        android:paddingEnd="18dp"
-                        android:paddingBottom="10dp"
-                        android:singleLine="true"
-                        android:text="@string/btn_save_psk"
-                        android:textAllCaps="false"
-                        android:textColor="@color/btn_tv_text"
-                        android:textSize="14sp"
-                        app:backgroundTint="@null" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvPskStatus"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:fontFamily="monospace"
-                    android:text="Active Header: X-Auth-PSK: 1234 (blank defaults to 1234)"
-                    android:textColor="@color/text_muted"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- High-Contrast Color-Coded LAST EVENT Status Card -->
-        <LinearLayout
-            android:id="@+id/cardLastEvent"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/bg_last_event_card"
-            android:orientation="vertical"
-            android:paddingStart="20dp"
-            android:paddingTop="14dp"
-            android:paddingEnd="20dp"
-            android:paddingBottom="14dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:fontFamily="sans-serif-medium"
-                    android:letterSpacing="0.14"
-                    android:text="LAST EVENT"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/tvEventStatusTag"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="monospace"
-                    android:text="INFO"
-                    android:textColor="@color/accent_blue"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+                android:letterSpacing="0.14"
+                android:text="LAST EVENT"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
 
             <TextView
-                android:id="@+id/tvLastEventHeadline"
-                android:layout_width="match_parent"
+                android:id="@+id/tvEventStatusTag"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:breakStrategy="simple"
                 android:fontFamily="monospace"
-                android:lineSpacingExtra="4dp"
-                android:text="Waiting for HomeKit service…"
-                android:textColor="@color/text_primary"
-                android:textSize="18sp"
+                android:text="INFO"
+                android:textColor="@color/accent_blue"
+                android:textSize="11sp"
                 android:textStyle="bold" />
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginTop="10dp"
-                android:layout_marginBottom="8dp"
-                android:background="#263146" />
-
-            <ScrollView
-                android:id="@+id/scrollEventLog"
-                android:layout_width="match_parent"
-                android:layout_height="72dp"
-                android:fadeScrollbars="false"
-                android:focusable="true"
-                android:nestedScrollingEnabled="true">
-
-                <TextView
-                    android:id="@+id/tvLastEvent"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:breakStrategy="simple"
-                    android:fontFamily="monospace"
-                    android:lineSpacingExtra="3dp"
-                    android:text="Service initializing…"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-            </ScrollView>
         </LinearLayout>
 
-        <!-- Download Progress Bar (shown only while downloading an update APK) -->
-        <LinearLayout
-            android:id="@+id/layoutUpdateProgress"
+        <TextView
+            android:id="@+id/tvLastEventHeadline"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="vertical"
-            android:visibility="gone">
+            android:layout_marginTop="2dp"
+            android:breakStrategy="simple"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="2"
+            android:text="Waiting for HomeKit service…"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/tvUpdateProgress"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:text="Downloading update…"
-                android:textColor="@color/status_running"
-                android:textSize="13sp" />
-
-            <ProgressBar
-                android:id="@+id/progressUpdate"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent"
-                android:layout_height="10dp"
-                android:layout_marginTop="6dp"
-                android:max="100"
-                android:progress="0"
-                android:progressTint="@color/status_running" />
-        </LinearLayout>
-
-        <!-- Responsive Wrapping Action Buttons (never clip/overflow on 720p/1080p) -->
-        <androidx.constraintlayout.widget.ConstraintLayout
+        <View
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp">
+            android:layout_height="1dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="4dp"
+            android:background="#33FFFFFF" />
 
-            <androidx.constraintlayout.helper.widget.Flow
-                android:id="@+id/flowContextualButtons"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                app:constraint_referenced_ids="btnUpdateAvailable,btnBatteryOpt,btnAccessibility"
-                app:flow_horizontalBias="0.5"
-                app:flow_horizontalGap="12dp"
-                app:flow_horizontalStyle="packed"
-                app:flow_verticalGap="10dp"
-                app:flow_wrapMode="chain"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnUpdateAvailable"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/btn_tv_update"
-                android:ellipsize="end"
-                android:focusable="true"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:minWidth="190dp"
-                android:minHeight="48dp"
-                android:paddingStart="22dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="22dp"
-                android:paddingBottom="12dp"
-                android:singleLine="true"
-                android:text="@string/btn_update_available"
-                android:textAllCaps="false"
-                android:textColor="@color/btn_tv_text"
-                android:textSize="14sp"
-                android:visibility="gone"
-                app:backgroundTint="@null" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnBatteryOpt"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/btn_tv_primary"
-                android:ellipsize="end"
-                android:focusable="true"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:minWidth="210dp"
-                android:minHeight="48dp"
-                android:paddingStart="22dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="22dp"
-                android:paddingBottom="12dp"
-                android:singleLine="true"
-                android:text="@string/btn_battery_opt"
-                android:textAllCaps="false"
-                android:textColor="@color/btn_tv_text"
-                android:textSize="14sp"
-                android:visibility="gone"
-                app:backgroundTint="@null" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnAccessibility"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/btn_tv_primary"
-                android:ellipsize="end"
-                android:focusable="true"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:minWidth="190dp"
-                android:minHeight="48dp"
-                android:paddingStart="22dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="22dp"
-                android:paddingBottom="12dp"
-                android:singleLine="true"
-                android:text="@string/btn_accessibility"
-                android:textAllCaps="false"
-                android:textColor="@color/btn_tv_text"
-                android:textSize="14sp"
-                android:visibility="gone"
-                app:backgroundTint="@null" />
-
-            <androidx.constraintlayout.helper.widget.Flow
-                android:id="@+id/flowPrimaryButtons"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                app:constraint_referenced_ids="btnRestart,btnTestApi,btnCheckUpdates,btnResetPairings"
-                app:flow_horizontalBias="0.5"
-                app:flow_horizontalGap="12dp"
-                app:flow_horizontalStyle="packed"
-                app:flow_verticalGap="10dp"
-                app:flow_wrapMode="chain"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/flowContextualButtons" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnRestart"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/btn_tv_primary"
-                android:ellipsize="end"
-                android:focusable="true"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:minWidth="156dp"
-                android:minHeight="48dp"
-                android:paddingStart="22dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="22dp"
-                android:paddingBottom="12dp"
-                android:singleLine="true"
-                android:text="@string/btn_restart"
-                android:textAllCaps="false"
-                android:textColor="@color/btn_tv_text"
-                android:textSize="14sp"
-                app:backgroundTint="@null" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnTestApi"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/btn_tv_primary"
-                android:ellipsize="end"
-                android:focusable="true"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:minWidth="156dp"
-                android:minHeight="48dp"
-                android:paddingStart="22dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="22dp"
-                android:paddingBottom="12dp"
-                android:singleLine="true"
-                android:text="@string/btn_test_api"
-                android:textAllCaps="false"
-                android:textColor="@color/btn_tv_text"
-                android:textSize="14sp"
-                app:backgroundTint="@null" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnCheckUpdates"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/btn_tv_primary"
-                android:ellipsize="end"
-                android:focusable="true"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:minWidth="166dp"
-                android:minHeight="48dp"
-                android:paddingStart="22dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="22dp"
-                android:paddingBottom="12dp"
-                android:singleLine="true"
-                android:text="@string/btn_check_updates"
-                android:textAllCaps="false"
-                android:textColor="@color/btn_tv_text"
-                android:textSize="14sp"
-                app:backgroundTint="@null" />
-
-            <androidx.appcompat.widget.AppCompatButton
-                android:id="@+id/btnResetPairings"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:background="@drawable/btn_tv_danger"
-                android:ellipsize="end"
-                android:focusable="true"
-                android:fontFamily="sans-serif-medium"
-                android:maxLines="1"
-                android:minWidth="156dp"
-                android:minHeight="48dp"
-                android:paddingStart="22dp"
-                android:paddingTop="12dp"
-                android:paddingEnd="22dp"
-                android:paddingBottom="12dp"
-                android:singleLine="true"
-                android:text="@string/btn_reset_pairings"
-                android:textAllCaps="false"
-                android:textColor="@color/btn_tv_text"
-                android:textSize="14sp"
-                app:backgroundTint="@null" />
-        </androidx.constraintlayout.widget.ConstraintLayout>
-
+        <TextView
+            android:id="@+id/tvLastEvent"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:breakStrategy="simple"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:gravity="top|start"
+            android:lineSpacingExtra="1dp"
+            android:maxLines="8"
+            android:text="Service initializing…"
+            android:textColor="@color/text_secondary"
+            android:textSize="10.5sp" />
     </LinearLayout>
-</ScrollView>
+
+    <!-- Download Progress Bar (shown only while downloading an update APK) -->
+    <LinearLayout
+        android:id="@+id/layoutUpdateProgress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvUpdateProgress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:text="Downloading update…"
+            android:textColor="@color/status_running"
+            android:textSize="11sp" />
+
+        <ProgressBar
+            android:id="@+id/progressUpdate"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="8dp"
+            android:layout_marginTop="3dp"
+            android:max="100"
+            android:progress="0"
+            android:progressTint="@color/status_running" />
+    </LinearLayout>
+
+    <!-- Compact Single-Area Bottom Action Buttons (all visible simultaneously) -->
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/rowButtonsContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp">
+
+        <androidx.constraintlayout.helper.widget.Flow
+            android:id="@+id/flowButtons"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            app:constraint_referenced_ids="btnUpdateAvailable,btnBatteryOpt,btnAccessibility,btnRestart,btnTestApi,btnCheckUpdates,btnResetPairings"
+            app:flow_horizontalBias="0.5"
+            app:flow_horizontalGap="8dp"
+            app:flow_horizontalStyle="packed"
+            app:flow_verticalGap="6dp"
+            app:flow_wrapMode="chain"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnUpdateAvailable"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/btn_tv_update"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:minWidth="136dp"
+            android:minHeight="40dp"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:singleLine="true"
+            android:text="@string/btn_update_available"
+            android:textAllCaps="false"
+            android:textColor="@color/btn_tv_text"
+            android:textSize="12sp"
+            android:visibility="gone"
+            app:backgroundTint="@null" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnBatteryOpt"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/btn_tv_primary"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:minWidth="140dp"
+            android:minHeight="40dp"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:singleLine="true"
+            android:text="@string/btn_battery_opt"
+            android:textAllCaps="false"
+            android:textColor="@color/btn_tv_text"
+            android:textSize="12sp"
+            android:visibility="gone"
+            app:backgroundTint="@null" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnAccessibility"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/btn_tv_primary"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:minWidth="136dp"
+            android:minHeight="40dp"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:singleLine="true"
+            android:text="@string/btn_accessibility"
+            android:textAllCaps="false"
+            android:textColor="@color/btn_tv_text"
+            android:textSize="12sp"
+            android:visibility="gone"
+            app:backgroundTint="@null" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnRestart"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/btn_tv_primary"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:minWidth="124dp"
+            android:minHeight="40dp"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:singleLine="true"
+            android:text="@string/btn_restart"
+            android:textAllCaps="false"
+            android:textColor="@color/btn_tv_text"
+            android:textSize="12sp"
+            app:backgroundTint="@null" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnTestApi"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/btn_tv_primary"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:minWidth="124dp"
+            android:minHeight="40dp"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:singleLine="true"
+            android:text="@string/btn_test_api"
+            android:textAllCaps="false"
+            android:textColor="@color/btn_tv_text"
+            android:textSize="12sp"
+            app:backgroundTint="@null" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnCheckUpdates"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/btn_tv_primary"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:minWidth="132dp"
+            android:minHeight="40dp"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:singleLine="true"
+            android:text="@string/btn_check_updates"
+            android:textAllCaps="false"
+            android:textColor="@color/btn_tv_text"
+            android:textSize="12sp"
+            app:backgroundTint="@null" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/btnResetPairings"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/btn_tv_danger"
+            android:ellipsize="end"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:minWidth="124dp"
+            android:minHeight="40dp"
+            android:paddingStart="16dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="8dp"
+            android:singleLine="true"
+            android:text="@string/btn_reset_pairings"
+            android:textAllCaps="false"
+            android:textColor="@color/btn_tv_text"
+            android:textSize="12sp"
+            app:backgroundTint="@null" />
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+</LinearLayout>

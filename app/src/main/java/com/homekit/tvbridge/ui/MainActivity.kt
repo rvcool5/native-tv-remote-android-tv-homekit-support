@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -22,6 +23,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -30,6 +34,7 @@ import com.homekit.tvbridge.R
 import com.homekit.tvbridge.bravia.BraviaSettings
 import com.homekit.tvbridge.control.FlavorControlFactory
 import com.homekit.tvbridge.databinding.ActivityMainBinding
+import com.homekit.tvbridge.hap.HomeKitQrGenerator
 import com.homekit.tvbridge.service.HomekitTvService
 import com.homekit.tvbridge.state.BridgeSnapshot
 import com.homekit.tvbridge.state.BridgeState
@@ -49,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private var downloadedApk: File? = null
     private var isDownloadingUpdate = false
     private var isCheckingUpdates = false
+    private var lastRenderedSetupUri: String = ""
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -62,6 +68,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableFullscreenTvMode()
         try {
             BridgeState.attachContext(this)
             val inflated = ActivityMainBinding.inflate(layoutInflater)
@@ -83,9 +90,26 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        enableFullscreenTvMode()
         try {
             updateBatteryOptimizationButton()
             HomekitTvService.refreshUi(this)
+        } catch (_: Throwable) {
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enableFullscreenTvMode()
+    }
+
+    private fun enableFullscreenTvMode() {
+        try {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            val controller = WindowInsetsControllerCompat(window, window.decorView)
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         } catch (_: Throwable) {
         }
     }
@@ -103,8 +127,24 @@ class MainActivity : AppCompatActivity() {
         b.btnSavePsk.setOnClickListener {
             savePskFromInput(b)
         }
-        b.etPsk.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_DONE) {
+        b.etPsk.setOnEditorActionListener { _, actionId, event ->
+            val isDoneAction = actionId == EditorInfo.IME_ACTION_DONE
+            val isConfirmKey = event != null &&
+                event.action == KeyEvent.ACTION_DOWN &&
+                (event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                    event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                    event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER)
+            if (isDoneAction || isConfirmKey) {
+                savePskFromInput(b)
+                true
+            } else {
+                false
+            }
+        }
+        b.etPsk.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN &&
+                (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
+            ) {
                 savePskFromInput(b)
                 true
             } else {
@@ -121,6 +161,8 @@ class MainActivity : AppCompatActivity() {
         BridgeState.update { it.copy(braviaPsk = effective) }
         updatePskStatusLabel(b, effective)
         hideKeyboard(b.etPsk)
+        b.etPsk.clearFocus()
+        b.btnSavePsk.requestFocus()
         BridgeState.recordEvent("Sony PSK saved — applied immediately to X-Auth-PSK")
     }
 
@@ -401,6 +443,12 @@ class MainActivity : AppCompatActivity() {
     private fun render(snapshot: BridgeSnapshot) {
         val b = binding ?: return
         b.tvPairingCode.text = snapshot.pairingCode
+        if (snapshot.setupUri.isNotBlank() && snapshot.setupUri != lastRenderedSetupUri) {
+            HomeKitQrGenerator.generate(snapshot.setupUri, 512)?.let { bmp ->
+                b.ivPairingQr.setImageBitmap(bmp)
+                lastRenderedSetupUri = snapshot.setupUri
+            }
+        }
         b.tvStatusPill.text = snapshot.status.label
 
         val pillColor = when (snapshot.status) {
@@ -424,7 +472,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         b.tvEndpoint.text = if (snapshot.port > 0) {
-            "HAP Endpoint: ${snapshot.hostAddress}:${snapshot.port}"
+            "HAP Endpoint: ${snapshot.hostAddress}:${snapshot.port} • c#=${snapshot.configIndex}"
         } else {
             "HAP Endpoint: ${snapshot.hostAddress}"
         }
@@ -452,8 +500,15 @@ class MainActivity : AppCompatActivity() {
         val headline = snapshot.latestEvent.ifBlank { snapshot.lastEvent.lineSequence().lastOrNull().orEmpty() }
         val eventLevel = classifyEvent(headline)
         b.tvLastEventHeadline.text = headline
-        b.tvLastEvent.text = snapshot.lastEvent
-        b.scrollEventLog.post { b.scrollEventLog.fullScroll(View.FOCUS_DOWN) }
+        // Show the last 8 log entries right beneath the headline with no gap (newest first).
+        val tailLines = snapshot.lastEvent
+            .lineSequence()
+            .filter { it.isNotBlank() }
+            .toList()
+            .takeLast(8)
+            .reversed()
+            .joinToString("\n")
+        b.tvLastEvent.text = tailLines
 
         val cardBg = b.cardLastEvent.background?.mutate() as? GradientDrawable
         val density = resources.displayMetrics.density

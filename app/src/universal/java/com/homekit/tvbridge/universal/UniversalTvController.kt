@@ -120,6 +120,8 @@ class UniversalTvController(
                 val service = TvRemoteAccessibilityService.instance
                 requireService(service, "Home") { home() }
             }
+            TvAppLauncher.INPUT_ID_TV_SETTINGS -> openTvSettings()
+            TvAppLauncher.INPUT_ID_WIFI_SETTINGS -> openWifiSettings()
             TvAppLauncher.INPUT_ID_FREE_MEMORY -> TvAppLauncher.freeTvMemoryAsync(appContext)
             else -> {
                 val app = TvAppLauncher.findAppByIdentifier(identifier)
@@ -134,6 +136,10 @@ class UniversalTvController(
 
     override fun openTvSettings() {
         TvAppLauncher.openTvSettings(appContext)
+    }
+
+    override fun openWifiSettings() {
+        TvAppLauncher.openWifiSettings(appContext)
     }
 
     override fun getPowerStatusSync(): Boolean? = true

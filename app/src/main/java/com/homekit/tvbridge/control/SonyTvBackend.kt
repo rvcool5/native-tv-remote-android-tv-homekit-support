@@ -73,6 +73,8 @@ class SonyTvBackend(
             TvAppLauncher.INPUT_ID_HDMI_2 -> braviaClient.setHdmiInput(2)
             TvAppLauncher.INPUT_ID_HDMI_3 -> braviaClient.setHdmiInput(3)
             TvAppLauncher.INPUT_ID_HDMI_4 -> braviaClient.setHdmiInput(4)
+            TvAppLauncher.INPUT_ID_TV_SETTINGS -> openTvSettings()
+            TvAppLauncher.INPUT_ID_WIFI_SETTINGS -> openWifiSettings()
             TvAppLauncher.INPUT_ID_FREE_MEMORY -> TvAppLauncher.freeTvMemoryAsync(context)
             else -> {
                 val app = TvAppLauncher.findAppByIdentifier(identifier)
@@ -89,6 +91,10 @@ class SonyTvBackend(
         TvAppLauncher.openTvSettings(context) {
             braviaClient.sendRemoteKey("Settings", "Settings", "ActionMenu", "Options")
         }
+    }
+
+    override fun openWifiSettings() {
+        TvAppLauncher.openWifiSettings(context)
     }
 
     override fun getPowerStatusSync(): Boolean? = braviaClient.getPowerStatusSync()

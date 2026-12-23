@@ -82,6 +82,8 @@ private class AutoDetectTvBackend(
 
     override fun openTvSettings() = active.openTvSettings()
 
+    override fun openWifiSettings() = active.openWifiSettings()
+
     override fun getPowerStatusSync(): Boolean? = active.getPowerStatusSync()
 
     override fun getVolumeInfoSync(): Pair<Int, Boolean>? = active.getVolumeInfoSync()

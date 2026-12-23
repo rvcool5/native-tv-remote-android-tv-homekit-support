@@ -29,7 +29,6 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -37,20 +36,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Drop-in HomekitWebHandler hardening Netty TCP sockets for Android TV:
+ * Drop-in HomekitWebHandler hardened for Apple Home + Control Center Remote on Android TV:
  * - Enables SO_KEEPALIVE, TCP_NODELAY, and SO_REUSEADDR
- * - Applies a 15-second ReadTimeoutHandler so half-open sockets drop quickly
- * - Closes stale Netty channels when the same client IP reconnects
- * - Calls HomekitClientConnection.close() on every disconnect/timeout so HAP-Java's
- *   SubscriptionManager immediately purges stale HAP EVENT characteristic subscriptions
- *   (fixing a bug in HAP-Java 2.0.7 where AccessoryHandler.channelInactive never closes
- *   the connection, causing iOS tvremoted to hang on "Searching...").
+ * - Allows CONCURRENT connections from the same iPhone IP so Home.app (homed) and
+ *   Control Center Remote (tvremoted) never kick each other off
+ * - Uses a generous 5-minute (300s) ReadTimeoutHandler so idle HomeKit EVENT sockets stay alive
+ * - Calls HomekitClientConnection.close() when a channel actually closes so HAP-Java's
+ *   SubscriptionManager cleanly purges only that dead channel's subscriptions
  */
 public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(KeepAliveHomekitWebHandler.class);
     private static final int MAX_POST = 1_000_000;
-    public static final int READ_TIMEOUT_SECONDS = 15;
+    public static final int READ_TIMEOUT_SECONDS = 300;
 
     private final InetAddress localAddress;
     private final int port;
@@ -58,8 +56,6 @@ public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
 
     private final ChannelGroup allChannels = new DefaultChannelGroup(GlobalEventExecutor.INSTANCE);
     private final ConcurrentHashMap<Channel, HomekitClientConnection> activeConnections =
-        new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<InetAddress, Set<Channel>> channelsByIp =
         new ConcurrentHashMap<>();
 
     private EventLoopGroup bossGroup;
@@ -94,10 +90,13 @@ public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
                 @Override
                 protected void initChannel(SocketChannel ch) {
                     allChannels.add(ch);
-                    closeStaleChannelsFromSameIp(ch);
-                    registerChannelForIp(ch);
+                    LOGGER.debug(
+                        "Accepted concurrent HAP TCP connection from {} (total active={})",
+                        ch.remoteAddress(),
+                        allChannels.size()
+                    );
 
-                    // Guarantee cleanup & HAP EVENT subscription purge regardless of how the channel ends.
+                    // Clean up ONLY this channel's subscriptions when it actually closes.
                     ch.closeFuture().addListener(f -> cleanupChannel(ch));
 
                     HomekitClientConnectionFactory trackingFactory = outOfBandCallback -> {
@@ -120,7 +119,9 @@ public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
                 }
             });
 
-        ChannelFuture bindFuture = bootstrap.bind(localAddress, port);
+        ChannelFuture bindFuture = (localAddress != null)
+            ? bootstrap.bind(localAddress, port)
+            : bootstrap.bind(new InetSocketAddress("0.0.0.0", port));
         bindFuture.addListener(future -> {
             try {
                 future.get();
@@ -148,67 +149,12 @@ public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
         return portFuture;
     }
 
-    private InetAddress extractIp(Channel ch) {
-        SocketAddress remote = ch.remoteAddress();
-        if (remote instanceof InetSocketAddress) {
-            return ((InetSocketAddress) remote).getAddress();
-        }
-        return null;
-    }
-
-    private void registerChannelForIp(Channel ch) {
-        InetAddress ip = extractIp(ch);
-        if (ip == null) {
-            return;
-        }
-        channelsByIp.computeIfAbsent(ip, key -> ConcurrentHashMap.newKeySet()).add(ch);
-    }
-
-    private void closeStaleChannelsFromSameIp(Channel newChannel) {
-        InetAddress ip = extractIp(newChannel);
-        if (ip == null) {
-            return;
-        }
-        Set<Channel> existing = channelsByIp.get(ip);
-        if (existing == null || existing.isEmpty()) {
-            return;
-        }
-        List<Channel> toClose = new ArrayList<>();
-        for (Channel candidate : existing) {
-            if (candidate != newChannel) {
-                toClose.add(candidate);
-            }
-        }
-        for (Channel stale : toClose) {
-            LOGGER.info(
-                "Client {} reconnected — closing stale Netty channel and purging HAP EVENT subscriptions",
-                ip.getHostAddress()
-            );
-            cleanupChannel(stale);
-            try {
-                stale.close();
-            } catch (Throwable ignored) {
-            }
-        }
-    }
-
     private void cleanupChannel(Channel ch) {
-        InetAddress ip = extractIp(ch);
-        if (ip != null) {
-            Set<Channel> set = channelsByIp.get(ip);
-            if (set != null) {
-                set.remove(ch);
-                if (set.isEmpty()) {
-                    channelsByIp.remove(ip, set);
-                }
-            }
-        }
-
         HomekitClientConnection conn = activeConnections.remove(ch);
         if (conn != null) {
             try {
                 conn.close();
-                LOGGER.debug("Purged HAP EVENT subscriptions for {}", ch.remoteAddress());
+                LOGGER.debug("Purged HAP EVENT subscriptions for closed socket {}", ch.remoteAddress());
             } catch (Throwable t) {
                 LOGGER.warn("Failed closing HAP connection for {}", ch.remoteAddress(), t);
             }
@@ -222,7 +168,6 @@ public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
         for (Channel ch : snapshot) {
             cleanupChannel(ch);
         }
-        channelsByIp.clear();
         activeConnections.clear();
         allChannels.close();
     }
@@ -261,7 +206,7 @@ public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
         public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) throws Exception {
             if (cause instanceof ReadTimeoutException) {
                 LOGGER.info(
-                    "HAP socket {} read timeout after {}s — closing stale channel",
+                    "HAP socket {} idle timeout after {}s — closing dead channel",
                     ctx.channel().remoteAddress(),
                     READ_TIMEOUT_SECONDS
                 );

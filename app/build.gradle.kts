@@ -74,13 +74,15 @@ android {
         create("sony") {
             dimension = "mode"
             buildConfigField("boolean", "UNIVERSAL_MODE", "false")
-            resValue("string", "app_name", "HomeKit TV Bridge (Sony)")
+            resValue("string", "app_name", "Android TV HomeKit Bridge")
+            resValue("string", "app_subtitle", "Remote for Apple Devices Users • Sony Bravia Edition")
             versionNameSuffix = "-sony"
         }
         create("universal") {
             dimension = "mode"
             buildConfigField("boolean", "UNIVERSAL_MODE", "true")
-            resValue("string", "app_name", "HomeKit TV Bridge")
+            resValue("string", "app_name", "Android TV HomeKit Bridge")
+            resValue("string", "app_subtitle", "Remote for Apple Devices Users")
             versionNameSuffix = "-universal"
         }
     }
@@ -129,4 +131,7 @@ dependencies {
 
     // HTTP client for local Sony Bravia IP Control POST requests & GitHub release updates
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // QR code generation for scannable X-HM:// HomeKit setup payloads
+    implementation("com.google.zxing:core:3.5.3")
 }

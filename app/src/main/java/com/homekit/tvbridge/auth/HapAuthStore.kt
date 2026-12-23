@@ -8,6 +8,7 @@ import io.github.hapjava.server.impl.HomekitServer
 import org.json.JSONObject
 import java.math.BigInteger
 import java.security.SecureRandom
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -40,18 +41,24 @@ class HapAuthStore(
             generateValidPin().also { prefs.edit().putString(KEY_PIN, it).commit() }
         }
 
-        val storedSetupId = prefs.getString(KEY_SETUP_ID, null)
-        setupId = if (storedSetupId != null && storedSetupId.length == 4) {
+        val storedSetupId = prefs.getString(KEY_SETUP_ID, null)?.uppercase(Locale.US)
+        setupId = if (storedSetupId != null && SETUP_ID_REGEX.matches(storedSetupId)) {
             storedSetupId
         } else {
             generateSetupId().also { prefs.edit().putString(KEY_SETUP_ID, it).commit() }
         }
 
+        // HAP requires strictly 2-digit uppercase hex pairs (XX:XX:XX:XX:XX:XX).
+        // Regenerate any malformed ID previously produced by HomekitServer.generateMac()
+        // (e.g. "36:e:35:18:a0:ce" with single-digit or lowercase hex).
         val storedMac = prefs.getString(KEY_MAC, null)
-        mac = if (storedMac != null && storedMac.isNotBlank()) {
+        mac = if (storedMac != null && MAC_REGEX.matches(storedMac)) {
             storedMac
         } else {
-            HomekitServer.generateMac().also { prefs.edit().putString(KEY_MAC, it).commit() }
+            val freshMac = generateValidMac()
+            Log.i(tag, "Regenerated valid uppercase Accessory ID: $freshMac (was: $storedMac)")
+            prefs.edit().putString(KEY_MAC, freshMac).commit()
+            freshMac
         }
 
         val storedSalt = prefs.getString(KEY_SALT, null)
@@ -117,6 +124,8 @@ class HapAuthStore(
 
     fun pairedCount(): Int = users.size
 
+    fun buildSetupUri(category: Int): String = buildHomeKitSetupUri(pin, setupId, category)
+
     fun resetPairings() {
         users.clear()
         persistUsers()
@@ -175,6 +184,15 @@ class HapAuthStore(
         }
     }
 
+    private fun generateValidMac(): String {
+        val random = SecureRandom()
+        val bytes = ByteArray(6)
+        random.nextBytes(bytes)
+        // Locally administered unicast MAC (bit 1 = 1, bit 0 = 0) formatted as XX:XX:XX:XX:XX:XX.
+        bytes[0] = ((bytes[0].toInt() and 0xFE) or 0x02).toByte()
+        return bytes.joinToString(":") { b -> String.format(Locale.US, "%02X", b.toInt() and 0xFF) }
+    }
+
     companion object {
         private const val PREFS_NAME = "homekit_tv_auth"
         private const val KEY_PIN = "pin"
@@ -185,6 +203,28 @@ class HapAuthStore(
         private const val KEY_USERS = "users"
         private const val SETUP_ID_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
         private val PIN_REGEX = Regex("^\\d{3}-\\d{2}-\\d{3}$")
+        private val SETUP_ID_REGEX = Regex("^[0-9A-Z]{4}$")
+        private val MAC_REGEX = Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
+
+        /**
+         * Generates a spec-compliant HomeKit X-HM:// setup URI using BigInteger (zero 32-bit
+         * overflow risk): (cat << 31) | (flags=2 << 27) | pin, Base36 uppercase padded to 9 chars
+         * plus the 4-char uppercase setupId.
+         */
+        fun buildHomeKitSetupUri(setupCode: String, setupId: String, category: Int = 31): String {
+            val pinVal = BigInteger.valueOf(setupCode.replace("-", "").trim().toLong())
+            val flagsVal = BigInteger.valueOf(2L).shiftLeft(27) // 2 = IP / Wi-Fi accessory
+            val catVal = BigInteger.valueOf(category.toLong()).shiftLeft(31) // 31 = Television
+            val payload = catVal.or(flagsVal).or(pinVal)
+            val base36 = payload.toString(36).uppercase(Locale.US).padStart(9, '0')
+            // Self-check that the IP/Wi-Fi flag bit (bit 28) is definitely set in the encoded URI.
+            val checkFlags = payload.shiftRight(27).and(BigInteger.valueOf(0xFL)).toLong()
+            check(checkFlags == 2L) { "Invalid HomeKit X-HM transport flags=$checkFlags (expected 2)" }
+            return "X-HM://$base36${setupId.uppercase(Locale.US)}"
+        }
+
+        fun buildSetupUri(pin: String, setupId: String, category: Int): String =
+            buildHomeKitSetupUri(pin, setupId, category)
 
         private val FORBIDDEN_PINS = setOf(
             "00000000", "11111111", "22222222", "33333333", "44444444",

@@ -43,15 +43,17 @@ import java.util.concurrent.atomic.AtomicReference
  * IMPORTANT: HomekitRegistry.reset() in HAP-Java 2.0.7 flattens every service's
  * getLinkedServices() directly into the accessory's service list. Therefore
  * getServices() MUST return only [tvService], with speakerService and all
- * InputSourceServices attached via tvService.addLinkedService(...), otherwise
- * HAP-Java emits duplicate services & duplicate IIDs in GET /accessories
- * (which causes iOS to reject pairing with OSStatus 200500).
+ * InputSourceServices attached via tvService.addLinkedService(...).
+ *
+ * All InputSource items use strictly sequential Identifiers (1, 2, 3, ...),
+ * non-blank ConfiguredName, IsConfigured = 1 (CONFIGURED), and
+ * CurrentVisibilityState = 0 (SHOWN) so Apple Home displays them cleanly.
  */
 class SonyTelevisionAccessory(
     private val context: Context,
     private val backend: TvControlBackend,
-    initialName: String = "Sony Android TV",
-    private val serialNumber: String = "SONY-HAP-0001"
+    initialName: String = TvAppLauncher.resolveTvDeviceName(context),
+    private val baseSerialNumber: String = "SONY-HAP-0001"
 ) : TelevisionAccessory, AccessoryWithPowerMode {
 
     private val tag = "SonyTvAccessory"
@@ -83,11 +85,28 @@ class SonyTelevisionAccessory(
     @Volatile
     private var volumeTypeCallback: HomekitCharacteristicChangeCallback? = null
 
+    private sealed class InputAction {
+        data object Home : InputAction()
+        data class Hdmi(val port: Int) : InputAction()
+        data class LaunchApp(val spec: TvAppLauncher.AppInputSpec) : InputAction()
+        data object TvSettings : InputAction()
+        data object WifiSettings : InputAction()
+        data object FreeMemory : InputAction()
+    }
+
+    private data class InputEntry(
+        val identifier: Int,
+        val label: String,
+        val sourceType: InputSourceTypeEnum,
+        val deviceType: InputDeviceTypeEnum,
+        val action: InputAction
+    )
+
     private inner class TvInputSource(
         private val inputId: Int,
         initialLabel: String,
         private val sourceType: InputSourceTypeEnum,
-        private val deviceType: InputDeviceTypeEnum = InputDeviceTypeEnum.TV
+        private val deviceType: InputDeviceTypeEnum
     ) : InputSourceAccessory,
         AccessoryWithIdentifier,
         AccessoryWithName,
@@ -95,9 +114,9 @@ class SonyTelevisionAccessory(
         AccessoryWithTargetVisibilityState {
 
         private val label = AtomicReference(initialLabel)
-        private val configured = AtomicReference(IsConfiguredEnum.CONFIGURED)
-        private val currentVisibility = AtomicReference(CurrentVisibilityStateEnum.SHOWN)
-        private val targetVisibility = AtomicReference(TargetVisibilityStateEnum.SHOWN)
+        private val configured = AtomicReference(IsConfiguredEnum.CONFIGURED) // code = 1
+        private val currentVisibility = AtomicReference(CurrentVisibilityStateEnum.SHOWN) // code = 0
+        private val targetVisibility = AtomicReference(TargetVisibilityStateEnum.SHOWN) // code = 0
 
         @Volatile
         private var nameCallback: HomekitCharacteristicChangeCallback? = null
@@ -130,7 +149,7 @@ class SonyTelevisionAccessory(
         }
 
         override fun getSerialNumber(): CompletableFuture<String> =
-            CompletableFuture.completedFuture("$serialNumber-IN$inputId")
+            CompletableFuture.completedFuture("$baseSerialNumber-IN$inputId")
 
         override fun getModel(): CompletableFuture<String> =
             CompletableFuture.completedFuture("Bravia Input")
@@ -145,7 +164,8 @@ class SonyTelevisionAccessory(
             CompletableFuture.completedFuture(label.get())
 
         override fun setConfiguredName(value: String): CompletableFuture<Void> {
-            label.set(value)
+            val clean = value.trim().ifEmpty { label.get() }
+            label.set(clean)
             nameCallback?.changed()
             return CompletableFuture.completedFuture(null)
         }
@@ -250,7 +270,7 @@ class SonyTelevisionAccessory(
         }
 
         override fun getSerialNumber(): CompletableFuture<String> =
-            CompletableFuture.completedFuture("$serialNumber-SPK")
+            CompletableFuture.completedFuture("$baseSerialNumber-SPK")
 
         override fun getModel(): CompletableFuture<String> =
             CompletableFuture.completedFuture("Bravia Speaker")
@@ -324,44 +344,78 @@ class SonyTelevisionAccessory(
         }
     }
 
-    private val inputSources: List<TvInputSource> = buildList {
-        add(TvInputSource(TvAppLauncher.INPUT_ID_HOME, "Home", InputSourceTypeEnum.HOME_SCREEN))
-        add(TvInputSource(TvAppLauncher.INPUT_ID_HDMI_1, "HDMI 1", InputSourceTypeEnum.HDMI))
-        add(TvInputSource(TvAppLauncher.INPUT_ID_HDMI_2, "HDMI 2", InputSourceTypeEnum.HDMI))
-        add(TvInputSource(TvAppLauncher.INPUT_ID_HDMI_3, "HDMI 3", InputSourceTypeEnum.HDMI))
-        add(TvInputSource(TvAppLauncher.INPUT_ID_HDMI_4, "HDMI 4", InputSourceTypeEnum.HDMI))
+    // Cache installed streaming apps once per accessory instance.
+    private val installedApps: List<TvAppLauncher.AppInputSpec> =
+        TvAppLauncher.getInstalledApps(context)
 
-        // Only expose installed TV streaming apps so Apple Home's Input picker stays clean.
-        for (app in TvAppLauncher.getInstalledApps(context)) {
+    // TV InputSource wheel order (strictly sequential Identifier 1, 2, 3...):
+    // 1. Home (Identifier = 1)
+    // 2. Installed Apps (YouTube, Netflix, Prime Video, JioHotstar, Apple TV, Sony LIV, Zee5)
+    // 3. TV Settings and Network & Wi-Fi
+    // 4. HDMI 1, HDMI 2, HDMI 3, HDMI 4
+    // 5. Kill All Apps & Free Memory
+    private val inputEntries: List<InputEntry> = buildList {
+        var nextId = 1
+        add(InputEntry(nextId++, "Home", InputSourceTypeEnum.HOME_SCREEN, InputDeviceTypeEnum.TV, InputAction.Home))
+
+        for (app in installedApps) {
             add(
-                TvInputSource(
-                    inputId = app.identifier,
-                    initialLabel = app.displayName,
+                InputEntry(
+                    identifier = nextId++,
+                    label = app.displayName,
                     sourceType = InputSourceTypeEnum.APPLICATION,
-                    deviceType = InputDeviceTypeEnum.PLAYBACK
+                    deviceType = InputDeviceTypeEnum.PLAYBACK,
+                    action = InputAction.LaunchApp(app)
                 )
             )
         }
 
-        // Utility action to clear background TV apps and report freed memory in Last Event.
         add(
-            TvInputSource(
-                inputId = TvAppLauncher.INPUT_ID_FREE_MEMORY,
-                initialLabel = "Free TV Memory",
+            InputEntry(
+                identifier = nextId++,
+                label = "TV Settings",
                 sourceType = InputSourceTypeEnum.APPLICATION,
-                deviceType = InputDeviceTypeEnum.OTHER
+                deviceType = InputDeviceTypeEnum.OTHER,
+                action = InputAction.TvSettings
+            )
+        )
+        add(
+            InputEntry(
+                identifier = nextId++,
+                label = "Network & Wi-Fi",
+                sourceType = InputSourceTypeEnum.APPLICATION,
+                deviceType = InputDeviceTypeEnum.OTHER,
+                action = InputAction.WifiSettings
+            )
+        )
+
+        add(InputEntry(nextId++, "HDMI 1", InputSourceTypeEnum.HDMI, InputDeviceTypeEnum.TV, InputAction.Hdmi(1)))
+        add(InputEntry(nextId++, "HDMI 2", InputSourceTypeEnum.HDMI, InputDeviceTypeEnum.TV, InputAction.Hdmi(2)))
+        add(InputEntry(nextId++, "HDMI 3", InputSourceTypeEnum.HDMI, InputDeviceTypeEnum.TV, InputAction.Hdmi(3)))
+        add(InputEntry(nextId++, "HDMI 4", InputSourceTypeEnum.HDMI, InputDeviceTypeEnum.TV, InputAction.Hdmi(4)))
+
+        add(
+            InputEntry(
+                identifier = nextId,
+                label = "Kill All Apps & Free Memory",
+                sourceType = InputSourceTypeEnum.APPLICATION,
+                deviceType = InputDeviceTypeEnum.OTHER,
+                action = InputAction.FreeMemory
             )
         )
     }
 
-    private val inputLabelsById: Map<Int, String> = mapOf(
-        TvAppLauncher.INPUT_ID_HOME to "Home",
-        TvAppLauncher.INPUT_ID_HDMI_1 to "HDMI 1",
-        TvAppLauncher.INPUT_ID_HDMI_2 to "HDMI 2",
-        TvAppLauncher.INPUT_ID_HDMI_3 to "HDMI 3",
-        TvAppLauncher.INPUT_ID_HDMI_4 to "HDMI 4",
-        TvAppLauncher.INPUT_ID_FREE_MEMORY to "Free TV Memory"
-    ) + TvAppLauncher.SUPPORTED_APPS.associate { it.identifier to it.displayName }
+    private val inputEntriesById: Map<Int, InputEntry> =
+        inputEntries.associateBy { it.identifier }
+
+    private val inputSources: List<TvInputSource> = inputEntries.map { entry ->
+        TvInputSource(
+            inputId = entry.identifier,
+            initialLabel = entry.label,
+            sourceType = entry.sourceType,
+            deviceType = entry.deviceType
+        )
+    }
 
     private val speakerService: TelevisionSpeakerService by lazy {
         TelevisionSpeakerService(speakerAccessory)
@@ -378,7 +432,11 @@ class SonyTelevisionAccessory(
         }
     }
 
-    // Standalone HomeKit Television accessory uses aid=1 (paired with ci=31 in mDNS).
+    fun accessorySignature(): String {
+        val inputsSig = inputEntries.joinToString(",") { "${it.identifier}:${it.label}" }
+        return "${BuildConfig.VERSION_NAME}|name=${configuredName.get()}|ci=31|pureTv=true|vol=RELATIVE|pm=SHOW|in=[$inputsSig]"
+    }
+
     override fun getId(): Int = 1
 
     override fun getName(): CompletableFuture<String> =
@@ -390,7 +448,7 @@ class SonyTelevisionAccessory(
     }
 
     override fun getSerialNumber(): CompletableFuture<String> =
-        CompletableFuture.completedFuture(serialNumber)
+        CompletableFuture.completedFuture(baseSerialNumber)
 
     override fun getModel(): CompletableFuture<String> =
         CompletableFuture.completedFuture("Bravia Android TV")
@@ -401,7 +459,7 @@ class SonyTelevisionAccessory(
     override fun getFirmwareRevision(): CompletableFuture<String> =
         CompletableFuture.completedFuture(BuildConfig.VERSION_NAME.substringBefore('-'))
 
-    // Return ONLY tvService so HomekitRegistry.reset() adds linked services once without duplicates.
+    // Return ONLY tvService so aid=1 (ci=31) is a pure standalone Television accessory.
     override fun getServices(): Collection<Service> = listOf<Service>(tvService)
 
     override fun getPrimaryService(): Service = tvService
@@ -429,20 +487,36 @@ class SonyTelevisionAccessory(
         CompletableFuture.completedFuture(activeIdentifier.get())
 
     override fun setActiveIdentifier(identifier: Int): CompletableFuture<Void> {
-        val validId = if (inputLabelsById.containsKey(identifier)) identifier else TvAppLauncher.INPUT_ID_HOME
-        val inputName = inputLabelsById[validId] ?: "Input $validId"
-        BridgeState.recordEvent("HomeKit Input -> $inputName (#$validId)")
+        val entry = inputEntriesById[identifier] ?: inputEntries.first()
+        BridgeState.recordEvent("HomeKit Input -> ${entry.label} (#${entry.identifier})")
 
-        if (validId == TvAppLauncher.INPUT_ID_FREE_MEMORY) {
-            backend.setInput(validId)
-            // Keep Home selected so "Free TV Memory" can be tapped again anytime.
-            activeIdentifier.set(TvAppLauncher.INPUT_ID_HOME)
-            activeIdCallback?.changed()
-        } else {
-            activeIdentifier.set(validId)
-            backend.setInput(validId)
-            activeIdCallback?.changed()
+        when (val action = entry.action) {
+            is InputAction.Home -> {
+                activeIdentifier.set(entry.identifier)
+                backend.setInput(TvAppLauncher.INPUT_ID_HOME)
+            }
+            is InputAction.Hdmi -> {
+                activeIdentifier.set(entry.identifier)
+                backend.setInput(TvAppLauncher.INPUT_ID_HOME + action.port)
+            }
+            is InputAction.LaunchApp -> {
+                activeIdentifier.set(entry.identifier)
+                backend.setInput(action.spec.identifier)
+            }
+            is InputAction.TvSettings -> {
+                backend.openTvSettings()
+                activeIdentifier.set(1)
+            }
+            is InputAction.WifiSettings -> {
+                backend.openWifiSettings()
+                activeIdentifier.set(1)
+            }
+            is InputAction.FreeMemory -> {
+                backend.setInput(TvAppLauncher.INPUT_ID_FREE_MEMORY)
+                activeIdentifier.set(1)
+            }
         }
+        activeIdCallback?.changed()
         return CompletableFuture.completedFuture(null)
     }
 

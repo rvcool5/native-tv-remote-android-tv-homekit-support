@@ -24,27 +24,26 @@ import com.homekit.tvbridge.R
 import com.homekit.tvbridge.auth.HapAuthStore
 import com.homekit.tvbridge.bravia.BraviaSettings
 import com.homekit.tvbridge.control.FlavorControlFactory
+import com.homekit.tvbridge.control.TvAppLauncher
 import com.homekit.tvbridge.control.TvControlBackend
 import com.homekit.tvbridge.hap.CryptoBootstrap
+import com.homekit.tvbridge.hap.NsdHomekitAdvertiser
 import com.homekit.tvbridge.hap.SonyTelevisionAccessory
 import com.homekit.tvbridge.state.BridgeState
 import com.homekit.tvbridge.state.ServiceStatus
 import com.homekit.tvbridge.ui.MainActivity
 import io.github.hapjava.server.impl.StandaloneTvServerFactory
+import io.github.hapjava.server.impl.crypto.HAPSetupCodeUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
-import javax.jmdns.JmDNS
 
 class HomekitTvService : Service() {
 
@@ -61,6 +60,12 @@ class HomekitTvService : Service() {
     @Volatile
     private var tvAccessory: SonyTelevisionAccessory? = null
 
+    @Volatile
+    private var nsdAdvertiser: NsdHomekitAdvertiser? = null
+
+    @Volatile
+    private var serverHandle: StandaloneTvServerFactory.Handle? = null
+
     private var multicastLock: WifiManager.MulticastLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -71,25 +76,16 @@ class HomekitTvService : Service() {
     private var networkLostSinceStart = false
 
     @Volatile
-    private var heartbeatJob: Job? = null
-
-    @Volatile
-    private var jmDns: JmDNS? = null
-
-    @Volatile
-    private var serverHandle: StandaloneTvServerFactory.Handle? = null
-
-    @Volatile
     private var activeAddress: String? = null
+
+    @Volatile
+    private var activeConfigIndex: Int = 1
 
     @Volatile
     private var currentPin: String = "--- -- ---"
 
     @Volatile
     private var currentPairedCount: Int = 0
-
-    @Volatile
-    private var lastLinkReannounceMs: Long = 0L
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -107,10 +103,15 @@ class HomekitTvService : Service() {
         }
 
         override fun onLost(network: Network) {
+            val stillIp = findLocalIpv4Address()?.hostAddress
+            if (stillIp != null && stillIp == activeAddress) {
+                Log.d(tag, "Secondary network lost, active IPv4 $stillIp still up — keeping JmDNS intact")
+                return
+            }
             networkLostSinceStart = true
             activeAddress = null
             Log.i(tag, "Network lost")
-            BridgeState.recordEvent("Network lost — will re-announce JmDNS on reconnect")
+            BridgeState.recordEvent("Network lost — will re-register NSD on reconnect")
         }
     }
 
@@ -121,31 +122,14 @@ class HomekitTvService : Service() {
                 val nextAddress = findLocalIpv4Address(network)?.hostAddress
                     ?: findLocalIpv4Address()?.hostAddress
                     ?: return@launch
-                val handle = serverHandle
-                val needsRestart = networkLostSinceStart || nextAddress != activeAddress || handle == null || jmDns == null
-                if (needsRestart) {
-                    networkLostSinceStart = false
-                    lastLinkReannounceMs = System.currentTimeMillis()
-                    Log.i(tag, "Network $reason on $nextAddress; restarting JmDNS & HAP server")
-                    BridgeState.recordEvent("Wi-Fi/LAN reconnected ($nextAddress) — refreshing Bonjour")
-                    startHapServerOnIo()
-                } else {
-                    val now = System.currentTimeMillis()
-                    if (now - lastLinkReannounceMs < 1_500L) return@launch
-                    lastLinkReannounceMs = now
-                    val activeHandle = handle ?: run {
-                        startHapServerOnIo()
-                        return@launch
-                    }
-                    Log.i(tag, "Network $reason on $nextAddress; purging stale HAP sessions & forcing mDNS TXT/c# refresh")
-                    activeHandle.resetConnections()
-                    val ok = activeHandle.reannounceMdns(true)
-                    if (ok) {
-                        BridgeState.recordEvent("Network refreshed ($nextAddress) — mDNS TXT & c# updated")
-                    } else {
-                        startHapServerOnIo()
-                    }
+                if (!networkLostSinceStart && serverHandle != null && nsdAdvertiser != null && nextAddress == activeAddress) {
+                    Log.d(tag, "Ignoring $reason on $nextAddress — NSD/HAP already running on same IP")
+                    return@launch
                 }
+                networkLostSinceStart = false
+                Log.i(tag, "Network $reason on $nextAddress (was $activeAddress); starting NSD & HAP server")
+                BridgeState.recordEvent("Wi-Fi/LAN IP changed ($nextAddress) — registering NSD")
+                startHapServerOnIo(forceRestart = false)
             } catch (t: Throwable) {
                 BridgeState.recordCrash("NetworkCallback ($reason) error", t)
             }
@@ -166,7 +150,6 @@ class HomekitTvService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Call startForeground() immediately as the first action on Android 8.0+.
         startInForegroundSafe(BridgeState.state.value.status)
 
         try {
@@ -182,7 +165,7 @@ class HomekitTvService : Service() {
                 ACTION_RESTART -> {
                     BridgeState.clearSavedCrash()
                     serviceScope.launch {
-                        startHapServerOnIo()
+                        startHapServerOnIo(forceRestart = true)
                     }
                 }
 
@@ -192,8 +175,8 @@ class HomekitTvService : Service() {
                         try {
                             ensureComponentsOnIo().first.resetPairings()
                             currentPairedCount = 0
-                            BridgeState.recordEvent("Pairings cleared — re-advertising as unpaired")
-                            startHapServerOnIo()
+                            BridgeState.recordEvent("Pairings cleared — re-advertising via NSD/mdnsd (sf=1)")
+                            startHapServerOnIo(forceRestart = true, bumpConfigIndex = true)
                         } catch (t: Throwable) {
                             BridgeState.recordCrash("Reset pairings error", t)
                             updateNotificationSafe(ServiceStatus.ERROR)
@@ -217,9 +200,7 @@ class HomekitTvService : Service() {
 
                 else -> {
                     serviceScope.launch {
-                        if (serverHandle == null) {
-                            startHapServerOnIo()
-                        }
+                        startHapServerOnIo(forceRestart = false)
                     }
                 }
             }
@@ -233,7 +214,6 @@ class HomekitTvService : Service() {
 
     override fun onDestroy() {
         try {
-            stopHeartbeat()
             unregisterNetworkCallback()
             stopHapServer()
             controlBackend?.shutdown()
@@ -270,10 +250,12 @@ class HomekitTvService : Service() {
             updateNotificationSafe(BridgeState.state.value.status)
         }
         val newBackend = FlavorControlFactory.create(applicationContext)
+        val deviceName = TvAppLauncher.resolveTvDeviceName(applicationContext)
+        BridgeState.recordEvent("Detected TV device name: $deviceName")
         val newTv = SonyTelevisionAccessory(
             context = applicationContext,
             backend = newBackend,
-            initialName = getString(R.string.tv_display_name)
+            initialName = deviceName
         )
 
         authStore = newAuth
@@ -282,9 +264,11 @@ class HomekitTvService : Service() {
         currentPin = newAuth.pin
         currentPairedCount = newAuth.pairedCount()
 
+        val setupUri = newAuth.buildSetupUri(StandaloneTvServerFactory.CATEGORY_TELEVISION)
         BridgeState.update {
             it.copy(
                 pairingCode = newAuth.pin,
+                setupUri = setupUri,
                 macAddress = newAuth.mac,
                 pairedCount = currentPairedCount
             )
@@ -293,7 +277,45 @@ class HomekitTvService : Service() {
         return Triple(newAuth, newBackend, newTv)
     }
 
-    private suspend fun startHapServerOnIo() = lifecycleMutex.withLock {
+    private fun resolveConfigIndex(accessorySignature: String, forceBump: Boolean = false): Int {
+        val prefs = getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE)
+        val prevC = prefs.getInt(KEY_CONFIG_INDEX, INITIAL_CONFIG_FLOOR)
+        val prevSig = prefs.getString(KEY_ACCESSORY_SIG, null)
+        val sigChanged = prevSig != accessorySignature
+        val nextC = if (forceBump || sigChanged || prevC < INITIAL_CONFIG_FLOOR) {
+            val bumped = if (prevC >= 65534) 1 else (prevC + 1).coerceAtLeast(INITIAL_CONFIG_FLOOR)
+            prefs.edit()
+                .putInt(KEY_CONFIG_INDEX, bumped)
+                .putString(KEY_ACCESSORY_SIG, accessorySignature)
+                .commit()
+            if (sigChanged) {
+                Log.i(tag, "Accessory services/inputs changed — bumped c# from $prevC to $bumped")
+            } else if (forceBump) {
+                Log.i(tag, "Forced c# bump from $prevC to $bumped")
+            }
+            bumped
+        } else {
+            prevC.coerceAtLeast(1)
+        }
+        return nextC
+    }
+
+    private suspend fun startHapServerOnIo(
+        forceRestart: Boolean = false,
+        bumpConfigIndex: Boolean = false
+    ) = lifecycleMutex.withLock {
+        val currentAddress = findLocalIpv4Address()
+        if (!forceRestart &&
+            !networkLostSinceStart &&
+            serverHandle != null &&
+            nsdAdvertiser != null &&
+            currentAddress != null &&
+            currentAddress.hostAddress == activeAddress
+        ) {
+            Log.d(tag, "HAP/NSD already active on ${currentAddress.hostAddress} — skipping duplicate start")
+            return@withLock
+        }
+
         stopHapServer()
         BridgeState.update {
             it.copy(
@@ -304,35 +326,57 @@ class HomekitTvService : Service() {
         updateNotificationSafe(ServiceStatus.STARTING)
 
         try {
+            acquireLocksIfNeeded()
             val (store, client, accessory) = ensureComponentsOnIo()
+            val cNum = resolveConfigIndex(accessory.accessorySignature(), forceBump = bumpConfigIndex)
+            activeConfigIndex = cNum
+
+            val setupUri = store.buildSetupUri(StandaloneTvServerFactory.CATEGORY_TELEVISION)
+            val sh = HAPSetupCodeUtils.generateSHA512Hash(store.setupId + store.mac)
 
             BridgeState.update {
                 it.copy(
                     status = ServiceStatus.STARTING,
                     pairingCode = store.pin,
+                    setupUri = setupUri,
                     macAddress = store.mac,
+                    configIndex = cNum,
                     pairedCount = store.pairedCount(),
                     errorMessage = null
                 )
             }
             updateNotificationSafe(ServiceStatus.STARTING)
 
-            val address = findLocalIpv4Address()
+            val address = currentAddress ?: findLocalIpv4Address()
                 ?: throw IllegalStateException("No LAN IPv4 address found (check Wi-Fi/Ethernet)")
 
             activeAddress = address.hostAddress
-            BridgeState.recordEvent("Binding JmDNS & HAP server on ${address.hostAddress}:$HAP_PORT…")
+            val base36Part = setupUri.removePrefix("X-HM://").take(9)
+            val decoded = java.lang.Long.parseLong(base36Part, 36)
+            val decodedCat = decoded ushr 31
+            val decodedFlags = (decoded ushr 27) and 0xFL
+            val decodedPin = decoded and 0x7FFFFFFL
+            BridgeState.recordEvent(
+                "QR: $setupUri (cat=$decodedCat, flags=$decodedFlags[IP], pin=$decodedPin) | SetupID=${store.setupId} | id=${store.mac} | sh=$sh"
+            )
+            BridgeState.recordEvent("Starting NSD (mdnsd) & HAP on 0.0.0.0:$HAP_PORT (LAN ${address.hostAddress}, c#=$cNum)…")
 
-            val createdJmDns = JmDNS.create(address, MDNS_HOST_NAME)
+            // Single native Android NsdManager (mdnsd) advertiser — JmDNS completely disabled.
+            val createdAdvertiser = NsdHomekitAdvertiser(applicationContext) { updatedC, _, _ ->
+                activeConfigIndex = updatedC
+                BridgeState.update { it.copy(configIndex = updatedC) }
+            }
+
             val createdHandle = StandaloneTvServerFactory.createAndStart(
-                createdJmDns,
                 HAP_PORT,
                 store,
                 accessory,
-                StandaloneTvServerFactory.CATEGORY_TELEVISION
+                StandaloneTvServerFactory.CATEGORY_TELEVISION,
+                cNum,
+                createdAdvertiser
             )
 
-            jmDns = createdJmDns
+            nsdAdvertiser = createdAdvertiser
             serverHandle = createdHandle
 
             BridgeState.update {
@@ -340,20 +384,19 @@ class HomekitTvService : Service() {
                     status = ServiceStatus.RUNNING,
                     hostAddress = address.hostAddress ?: "—",
                     port = HAP_PORT,
+                    configIndex = cNum,
                     pairingCode = store.pin,
+                    setupUri = setupUri,
                     macAddress = store.mac,
                     pairedCount = store.pairedCount(),
                     errorMessage = null
                 )
             }
-            BridgeState.recordEvent("HAP Television ready at ${address.hostAddress}:$HAP_PORT")
+            BridgeState.recordEvent("HAP TV ready at ${address.hostAddress}:$HAP_PORT (c#=$cNum) — OK")
             updateNotificationSafe(ServiceStatus.RUNNING)
 
-            // Auto-detect TV mode (universal flavor), load Sony IRCC codes, and sync state off main thread.
             client.initializeAsync()
             accessory.syncFromDevice()
-
-            startMdnsHeartbeat()
         } catch (t: Throwable) {
             Log.e(tag, "Failed to start HAP Television server", t)
             stopHapServer()
@@ -362,53 +405,7 @@ class HomekitTvService : Service() {
         }
     }
 
-    private fun startMdnsHeartbeat() {
-        heartbeatJob?.cancel()
-        heartbeatJob = serviceScope.launch {
-            while (isActive) {
-                delay(MDNS_HEARTBEAT_INTERVAL_MS)
-                try {
-                    acquireLocksIfNeeded()
-                    val currentIp = findLocalIpv4Address()?.hostAddress
-                    val handle = serverHandle
-                    val dns = jmDns
-
-                    if (currentIp == null || networkLostSinceStart || currentIp != activeAddress || handle == null || dns == null) {
-                        if (currentIp != null) {
-                            networkLostSinceStart = false
-                            Log.i(tag, "mDNS heartbeat detected IP/state change ($currentIp); recreating JmDNS & HAP server")
-                            BridgeState.recordEvent("Heartbeat recovering JmDNS on $currentIp")
-                            serviceScope.launch { startHapServerOnIo() }
-                            return@launch
-                        } else {
-                            Log.w(tag, "mDNS heartbeat: no active LAN IPv4 address")
-                        }
-                        continue
-                    }
-
-                    val ok = handle.reannounceMdns(false)
-                    if (ok) {
-                        Log.d(tag, "mDNS heartbeat refreshed TXT & re-announced _hap._tcp.local on $currentIp")
-                    } else {
-                        Log.w(tag, "mDNS heartbeat send failed; recreating JmDNS & HAP server")
-                        BridgeState.recordEvent("mDNS heartbeat failed — recreating JmDNS on $currentIp")
-                        serviceScope.launch { startHapServerOnIo() }
-                        return@launch
-                    }
-                } catch (t: Throwable) {
-                    Log.w(tag, "mDNS heartbeat error", t)
-                }
-            }
-        }
-    }
-
-    private fun stopHeartbeat() {
-        heartbeatJob?.cancel()
-        heartbeatJob = null
-    }
-
     private fun stopHapServer() {
-        stopHeartbeat()
         try {
             serverHandle?.stop()
         } catch (t: Throwable) {
@@ -417,12 +414,11 @@ class HomekitTvService : Service() {
         serverHandle = null
 
         try {
-            jmDns?.unregisterAllServices()
-            jmDns?.close()
+            nsdAdvertiser?.stop()
         } catch (t: Throwable) {
-            Log.w(tag, "Error closing JmDNS", t)
+            Log.w(tag, "Error stopping NSD advertiser", t)
         }
-        jmDns = null
+        nsdAdvertiser = null
         activeAddress = null
     }
 
@@ -557,17 +553,13 @@ class HomekitTvService : Service() {
                 }
             }
 
-            // Strictly prefer active IPv4 wlan0/eth0 addresses; ignore IPv6 link-local.
             candidates.firstOrNull { it.first.startsWith("eth") }?.second
                 ?: candidates.firstOrNull { it.first.startsWith("wlan") }?.second
-                ?: run {
-                    // Fallback to any non-virtual site-local IPv4 if unusual interface name.
-                    interfaces.asSequence()
-                        .filter { it.isUp && !it.isLoopback && !it.isVirtual }
-                        .flatMap { it.inetAddresses.toList().asSequence() }
-                        .filterIsInstance<Inet4Address>()
-                        .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
-                }
+                ?: interfaces.asSequence()
+                    .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+                    .flatMap { it.inetAddresses.toList().asSequence() }
+                    .filterIsInstance<Inet4Address>()
+                    .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
         } catch (t: Throwable) {
             Log.w(tag, "Failed to resolve local IPv4 address", t)
             null
@@ -620,7 +612,7 @@ class HomekitTvService : Service() {
 
         val content = when (status) {
             ServiceStatus.RUNNING -> if (pairedCount > 0) {
-                "Running • Paired ($pairedCount)"
+                "Running • Paired ($pairedCount) • c#=$activeConfigIndex"
             } else {
                 "Pairing Code: $pin"
             }
@@ -658,8 +650,11 @@ class HomekitTvService : Service() {
         private const val CHANNEL_ID = "homekit_tv_service"
         private const val NOTIFICATION_ID = 1001
         private const val HAP_PORT = 9123
-        private const val MDNS_HOST_NAME = "sony-homekit-tv"
-        private const val MDNS_HEARTBEAT_INTERVAL_MS = 10_000L
+        private const val MDNS_HOST_NAME = "AndroidTV-HomeKit"
+        private const val PREFS_SETTINGS = "homekit_tv_settings"
+        private const val KEY_CONFIG_INDEX = "hap_config_index"
+        private const val KEY_ACCESSORY_SIG = "hap_accessory_signature"
+        private const val INITIAL_CONFIG_FLOOR = 8
 
         const val ACTION_START = "com.homekit.tvbridge.action.START"
         const val ACTION_STOP = "com.homekit.tvbridge.action.STOP"
