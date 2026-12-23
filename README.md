@@ -34,7 +34,7 @@ Control your Android TV / Google TV directly from the **Apple Home app**, **iOS 
 
 ## Which APK Should I Download?
 
-Both APKs are published on the [**Releases**](https://github.com/rvcool5/android-tv-homekit-remote/releases/tag/v1.0.3) page:
+Both APKs are published on the [**Releases**](https://github.com/rvcool5/native-tv-remote-android-tv-homekit-support/releases/tag/v1.0.3) page:
 
 | Comparison | `NativeTVRemote-sony-v1.0.3.apk` | `NativeTVRemote-universal-v1.0.3.apk` |
 | :--- | :--- | :--- |
@@ -118,8 +118,8 @@ Make sure your iPhone/iPad and Android TV are on the **same local Wi-Fi / LAN su
 
 ### Build Commands
 ```bash
-git clone https://github.com/rvcool5/android-tv-homekit-remote.git
-cd android-tv-homekit-remote
+git clone https://github.com/rvcool5/native-tv-remote-android-tv-homekit-support.git
+cd native-tv-remote-android-tv-homekit-support
 
 # Build Sony-only flavor
 ./gradlew assembleSonyDebug

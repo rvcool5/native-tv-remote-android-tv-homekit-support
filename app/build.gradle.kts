@@ -16,10 +16,10 @@ fun detectGitHubRemote(): Pair<String, String> {
         if (match != null) {
             match.groupValues[1] to match.groupValues[2]
         } else {
-            "rvcool5" to "android-tv-homekit-remote"
+            "rvcool5" to "native-tv-remote-android-tv-homekit-support"
         }
     } catch (_: Throwable) {
-        "rvcool5" to "android-tv-homekit-remote"
+        "rvcool5" to "native-tv-remote-android-tv-homekit-support"
     }
 }
 
