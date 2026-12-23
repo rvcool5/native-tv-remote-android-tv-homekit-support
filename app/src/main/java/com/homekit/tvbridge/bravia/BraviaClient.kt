@@ -2,6 +2,7 @@ package com.homekit.tvbridge.bravia
 
 import android.util.Log
 import com.homekit.tvbridge.state.BridgeState
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -16,28 +17,31 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * Translates HomeKit TV actions into local Sony Bravia IP Control HTTP POST requests.
  *
- * Uses:
- * - http://127.0.0.1/sony/IRCC (SOAP XML X_SendIRCC) for RemoteKey events and fallbacks
- * - http://127.0.0.1/sony/audio (JSON-RPC) for setAudioVolume / setAudioMute / getVolumeInformation
- * - http://127.0.0.1/sony/system (JSON-RPC) for setPowerStatus / getPowerStatus / getRemoteControllerInfo
- * - http://127.0.0.1/sony/avContent (JSON-RPC) for setPlayContent (HDMI 1–4 switching)
+ * Uses a persistent OkHttpClient connection pool with a 3-second timeout for zero-latency
+ * remote key execution (D-pad, Home, Back, Volume, Play/Pause).
  *
- * Header sent on all requests: X-Auth-PSK: 1234
+ * Reads the active X-Auth-PSK dynamically from [pskProvider] so UI updates take effect immediately.
  */
 class BraviaClient(
     private val baseUrl: String = DEFAULT_BASE_URL,
-    private val psk: String = DEFAULT_PSK
+    private val pskProvider: () -> String = { DEFAULT_PSK }
 ) {
+    constructor(baseUrl: String, psk: String) : this(baseUrl, { psk })
+
     private val tag = "BraviaClient"
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "BraviaHttpWorker").apply { isDaemon = true }
     }
     private val rpcId = AtomicInteger(1)
 
+    private val connectionPool = ConnectionPool(5, 5, TimeUnit.MINUTES)
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(3, TimeUnit.SECONDS)
-        .readTimeout(3, TimeUnit.SECONDS)
-        .writeTimeout(3, TimeUnit.SECONDS)
+        .connectionPool(connectionPool)
+        .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -71,6 +75,8 @@ class BraviaClient(
     private val audioUrl = "$baseUrl/sony/audio"
     private val systemUrl = "$baseUrl/sony/system"
     private val avContentUrl = "$baseUrl/sony/avContent"
+
+    fun currentPsk(): String = pskProvider().trim().ifEmpty { DEFAULT_PSK }
 
     fun refreshIrccCodesAsync() {
         executor.execute {
@@ -112,10 +118,6 @@ class BraviaClient(
         }
     }
 
-    /**
-     * Resolves a command name -> code pair, strictly preferring codes reported by the TV's
-     * getRemoteControllerInfo over hardcoded defaults.
-     */
     private fun resolveIrcc(vararg candidateNames: String): Pair<String, String>? {
         for (name in candidateNames) {
             serverIrccCodes[name]?.let { return name to it }
@@ -147,11 +149,6 @@ class BraviaClient(
         }
     }
 
-    /**
-     * Handles HomeKit RemoteKey 11 (PLAY_PAUSE): prefers TV-reported PlayPause or Pause,
-     * then Play, falling back to AAAAAgAAAJcAAAAaAw==, and finally invokes [onFailure]
-     * (e.g., AudioManager.dispatchMediaKeyEvent) if the HTTP POST fails.
-     */
     fun sendPlayPause(onFailure: (() -> Unit)? = null) {
         executor.execute {
             val match = when {
@@ -167,11 +164,8 @@ class BraviaClient(
         }
     }
 
-    /**
-     * Probes http://127.0.0.1/sony/system to detect whether Sony Bravia IP Control is available.
-     */
     fun probeSonyApiSync(): Boolean {
-        val result = postJsonRpc(systemUrl, "getPowerStatus", JSONArray()) ?: return false
+        val result = postJsonRpc(systemUrl, "getPowerStatus", JSONArray(), logHttpError = false) ?: return false
         return result.optJSONArray("result") != null
     }
 
@@ -187,7 +181,7 @@ class BraviaClient(
             val result = postJsonRpc(avContentUrl, "setPlayContent", params)
             val rpcError = result?.optJSONArray("error")
             if (result != null && rpcError == null) {
-                val msg = "Input HDMI $validPort ($uri) -> /sony/avContent OK"
+                val msg = "Input HDMI $validPort ($uri) -> HTTP 200 OK"
                 Log.i(tag, msg)
                 BridgeState.recordEvent(msg)
                 return@execute
@@ -211,7 +205,7 @@ class BraviaClient(
             val result = postJsonRpc(systemUrl, "setPowerStatus", params)
             val rpcError = result?.optJSONArray("error")
             if (result != null && rpcError == null) {
-                val msg = "Power ${if (on) "ON" else "OFF"} -> /sony/system OK"
+                val msg = "Power ${if (on) "ON" else "OFF"} -> HTTP 200 OK"
                 Log.i(tag, msg)
                 BridgeState.recordEvent(msg)
                 return@execute
@@ -241,7 +235,7 @@ class BraviaClient(
             )
             val result = postJsonRpc(audioUrl, "setAudioVolume", params)
             if (result != null && result.optJSONArray("error") == null) {
-                BridgeState.recordEvent("Volume -> $clamped (/sony/audio OK)")
+                BridgeState.recordEvent("Volume -> $clamped (HTTP 200 OK)")
             } else {
                 BridgeState.recordEvent("Volume -> $clamped failed")
             }
@@ -258,7 +252,7 @@ class BraviaClient(
             )
             val result = postJsonRpc(audioUrl, "setAudioVolume", params)
             if (result != null && result.optJSONArray("error") == null) {
-                BridgeState.recordEvent("Volume $delta -> /sony/audio OK")
+                BridgeState.recordEvent("Volume $delta -> HTTP 200 OK")
                 return@execute
             }
 
@@ -277,7 +271,7 @@ class BraviaClient(
             val params = JSONArray().put(JSONObject().put("status", muted))
             val result = postJsonRpc(audioUrl, "setAudioMute", params)
             if (result != null && result.optJSONArray("error") == null) {
-                BridgeState.recordEvent("Mute -> $muted (/sony/audio OK)")
+                BridgeState.recordEvent("Mute -> $muted (HTTP 200 OK)")
                 return@execute
             }
 
@@ -324,7 +318,7 @@ class BraviaClient(
             BridgeState.update { it.copy(irccLoaded = loaded || it.irccLoaded) }
 
             val summary = buildString {
-                append("API Test: ")
+                append("API Test (PSK active): ")
                 append(
                     when (power) {
                         true -> "Power=ON"
@@ -356,7 +350,8 @@ class BraviaClient(
 
         val request = Request.Builder()
             .url(irccUrl)
-            .header(AUTH_HEADER, psk)
+            .header(AUTH_HEADER, currentPsk())
+            .header("Connection", "keep-alive")
             .header("SOAPACTION", "\"urn:schemas-sony-com:service:IRCC:1#X_SendIRCC\"")
             .post(xml.toRequestBody(xmlMediaType))
             .build()
@@ -377,7 +372,12 @@ class BraviaClient(
         }
     }
 
-    private fun postJsonRpc(url: String, method: String, params: JSONArray): JSONObject? {
+    private fun postJsonRpc(
+        url: String,
+        method: String,
+        params: JSONArray,
+        logHttpError: Boolean = true
+    ): JSONObject? {
         val payload = JSONObject()
             .put("method", method)
             .put("id", rpcId.getAndIncrement())
@@ -387,7 +387,8 @@ class BraviaClient(
 
         val request = Request.Builder()
             .url(url)
-            .header(AUTH_HEADER, psk)
+            .header(AUTH_HEADER, currentPsk())
+            .header("Connection", "keep-alive")
             .post(payload.toRequestBody(jsonMediaType))
             .build()
 
@@ -395,7 +396,9 @@ class BraviaClient(
             client.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    Log.w(tag, "JSON-RPC $method ($url) HTTP ${response.code}: $body")
+                    val msg = "JSON-RPC $method -> HTTP ${response.code}"
+                    Log.w(tag, "$msg ($url): $body")
+                    if (logHttpError) BridgeState.recordEvent(msg)
                     return null
                 }
                 if (body.isBlank()) JSONObject() else JSONObject(body)
@@ -409,7 +412,7 @@ class BraviaClient(
     fun shutdown() {
         executor.shutdownNow()
         client.dispatcher.executorService.shutdown()
-        client.connectionPool.evictAll()
+        connectionPool.evictAll()
     }
 
     companion object {
@@ -417,5 +420,6 @@ class BraviaClient(
         const val DEFAULT_PSK = "1234"
         const val AUTH_HEADER = "X-Auth-PSK"
         const val PLAY_PAUSE_FALLBACK_CODE = "AAAAAgAAAJcAAAAaAw=="
+        private const val TIMEOUT_SECONDS = 3L
     }
 }

@@ -1,6 +1,7 @@
 package com.homekit.tvbridge.hap
 
 import android.util.Log
+import com.homekit.tvbridge.BuildConfig
 import com.homekit.tvbridge.control.TvControlBackend
 import com.homekit.tvbridge.state.BridgeState
 import io.github.hapjava.accessories.InputSourceAccessory
@@ -135,7 +136,7 @@ class SonyTelevisionAccessory(
             CompletableFuture.completedFuture("Sony")
 
         override fun getFirmwareRevision(): CompletableFuture<String> =
-            CompletableFuture.completedFuture("1.0.0")
+            CompletableFuture.completedFuture(BuildConfig.VERSION_NAME.substringBefore('-'))
 
         override fun getConfiguredName(): CompletableFuture<String> =
             CompletableFuture.completedFuture(label.get())
@@ -255,7 +256,7 @@ class SonyTelevisionAccessory(
             CompletableFuture.completedFuture("Sony")
 
         override fun getFirmwareRevision(): CompletableFuture<String> =
-            CompletableFuture.completedFuture("1.0.0")
+            CompletableFuture.completedFuture(BuildConfig.VERSION_NAME.substringBefore('-'))
 
         override fun isMuted(): CompletableFuture<Boolean> =
             CompletableFuture.completedFuture(muted.get())
@@ -362,7 +363,7 @@ class SonyTelevisionAccessory(
         CompletableFuture.completedFuture("Sony")
 
     override fun getFirmwareRevision(): CompletableFuture<String> =
-        CompletableFuture.completedFuture("1.0.0")
+        CompletableFuture.completedFuture(BuildConfig.VERSION_NAME.substringBefore('-'))
 
     // Return ONLY tvService so HomekitRegistry.reset() adds linked services once without duplicates.
     override fun getServices(): Collection<Service> = listOf<Service>(tvService)

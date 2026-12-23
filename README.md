@@ -9,9 +9,9 @@ Control your Android TV / Google TV directly from the **Apple Home app**, **iOS 
 ## Features & Compatibility
 
 - **Native Apple HomeKit Television accessory (`ci=31`)** with linked `TelevisionSpeaker` and `InputSource` services (`Home`, `HDMI 1`–`HDMI 4`)
-- **Persistent foreground service (`START_STICKY`)** with `WifiManager.MulticastLock`, `WifiManager.WifiLock (WIFI_MODE_FULL_HIGH_PERF)`, `PowerManager.PARTIAL_WAKE_LOCK`, 45s unsolicited mDNS heartbeat re-announcements, automatic JmDNS recovery on Wi-Fi/LAN reconnect, Netty `SO_KEEPALIVE` + 60s idle socket cleanup, and a one-click **Disable Battery Optimization** prompt
+- **Persistent foreground service (`START_STICKY`)** with `WifiManager.MulticastLock`, `WifiManager.WifiLock (WIFI_MODE_FULL_LOW_LATENCY on API 29+)`, `PowerManager.PARTIAL_WAKE_LOCK`, 10s active JmDNS TXT/`c#` refresh & IPv4-only mDNS re-announcements, automatic recovery on Wi-Fi/LAN `NetworkCallback` events, Netty `SO_KEEPALIVE` + `TCP_NODELAY` + 15s `ReadTimeoutHandler` with stale channel & HAP EVENT subscription cleanup, and a one-click **Disable Battery Optimization** prompt
 - **Auto-start on boot** (`BOOT_COMPLETED`, `QUICKBOOT_POWERON`, `MY_PACKAGE_REPLACED`)
-- **10-foot Android TV UI** showing the persistent 8-digit HomeKit pairing code, active control mode, service status, live HAP/HTTP diagnostic log (`LAST EVENT`), and D-pad controls (`Restart Service`, `Test TV Control`, `Reset Pairings`, and `Enable Accessibility Control` in Universal mode)
+- **10-foot Android TV UI** inside a scrollable overscan-safe layout with persistent 8-digit HomeKit pairing code, customizable Sony Bravia `X-Auth-PSK` input (default `1234`, applied immediately), high-contrast color-coded **LAST EVENT** card (`18sp` green/red/info), responsive D-pad controls, and built-in **GitHub Releases auto-updater**
 - **Dual build flavors:** pure **Sony Bravia** (no Accessibility permission) and **Universal** (auto-detects Sony IP Control, otherwise uses `AudioManager` + `AccessibilityService`)
 - **Tested hardware:** Sony Bravia X8200E (Android 9 / Pie)
 
@@ -34,9 +34,9 @@ Control your Android TV / Google TV directly from the **Apple Home app**, **iOS 
 
 ## Which APK Should I Download?
 
-Both APKs are published on the [**Releases**](https://github.com/rvcool5/android-tv-homekit-remote/releases/tag/v1.0.1) page:
+Both APKs are published on the [**Releases**](https://github.com/rvcool5/android-tv-homekit-remote/releases/tag/v1.0.2) page:
 
-| Comparison | `HomeKitTvBridge-sony-v1.0.1.apk` | `HomeKitTvBridge-universal-v1.0.1.apk` |
+| Comparison | `HomeKitTvBridge-sony-v1.0.2.apk` | `HomeKitTvBridge-universal-v1.0.2.apk` |
 | :--- | :--- | :--- |
 | **Gradle Flavor** | `sony` | `universal` |
 | **Best For** | Sony Bravia Android TVs only | Any Android TV / Google TV (Nvidia Shield, Chromecast, TCL, Hisense, Philips, Mi Box, Sony) |
@@ -55,19 +55,19 @@ On your Sony Bravia Android TV:
 1. Open **Settings → Network & Internet → Home network setup → IP control**.
    *(On older Android 8.0/9.0 menus: **Settings → Network → Home network setup → IP control**.)*
 2. Set **Authentication** to **Normal and Pre-Shared Key**.
-3. Set **Pre-Shared Key** to **`1234`**.
+3. Set **Pre-Shared Key** to **`1234`** (or your own key — edit **X-Auth-PSK** directly in the app and press **Save PSK**).
 4. *(Recommended for Power On from Apple Home)* Enable **Remote start** under **Settings → Network & Internet → Remote start**.
 5. Install the APK via ADB (or sideload with a file manager):
    ```bash
-   adb install -r HomeKitTvBridge-sony-v1.0.1.apk
+   adb install -r HomeKitTvBridge-sony-v1.0.2.apk
    # or
-   adb install -r HomeKitTvBridge-universal-v1.0.1.apk
+   adb install -r HomeKitTvBridge-universal-v1.0.2.apk
    ```
 6. Launch **HomeKit TV Bridge** from your TV's Apps row.
 7. Confirm the top-right status pill reads **RUNNING** and press **Test TV Control** to verify `Power`, `Vol`, `Mute`, and IRCC code loading (`getRemoteControllerInfo`).
 
 ### Local Sony Endpoints Used
-All requests are sent locally to `127.0.0.1` with header `X-Auth-PSK: 1234` (cleartext permitted only for `127.0.0.1` and `localhost` via `network_security_config.xml`):
+All requests are sent locally to `127.0.0.1` with header `X-Auth-PSK: <configured PSK>` (defaults to `1234`, cleartext permitted only for `127.0.0.1` and `localhost` via `network_security_config.xml`):
 
 - `POST http://127.0.0.1/sony/IRCC` — SOAP XML `X_SendIRCC` (navigation, Back, Info, Home, Play/Pause, fallbacks)
 - `POST http://127.0.0.1/sony/audio` — JSON-RPC (`setAudioVolume`, `setAudioMute`, `getVolumeInformation`)
@@ -80,9 +80,9 @@ All requests are sent locally to `127.0.0.1` with header `X-Auth-PSK: 1234` (cle
 
 On non-Sony Android TV / Google TV devices (or Sony TVs without IP Control enabled):
 
-1. Install **`HomeKitTvBridge-universal-v1.0.1.apk`**:
+1. Install **`HomeKitTvBridge-universal-v1.0.2.apk`**:
    ```bash
-   adb install -r HomeKitTvBridge-universal-v1.0.1.apk
+   adb install -r HomeKitTvBridge-universal-v1.0.2.apk
    ```
 2. Launch **HomeKit TV Bridge**. On startup it probes `http://127.0.0.1/sony/system`; when no Sony API responds, it automatically switches to **Universal Android TV** mode.
 3. Click **Enable Accessibility Control** on the TV screen (opens **Settings → Accessibility**).

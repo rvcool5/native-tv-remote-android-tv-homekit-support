@@ -14,6 +14,8 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,19 +25,30 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.homekit.tvbridge.BuildConfig
 import com.homekit.tvbridge.R
+import com.homekit.tvbridge.bravia.BraviaSettings
 import com.homekit.tvbridge.control.FlavorControlFactory
 import com.homekit.tvbridge.databinding.ActivityMainBinding
 import com.homekit.tvbridge.service.HomekitTvService
 import com.homekit.tvbridge.state.BridgeSnapshot
 import com.homekit.tvbridge.state.BridgeState
 import com.homekit.tvbridge.state.ServiceStatus
+import com.homekit.tvbridge.update.GitHubUpdater
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
     private val tag = "MainActivity"
     private var binding: ActivityMainBinding? = null
+    private var availableRelease: GitHubUpdater.ReleaseInfo? = null
+    private var downloadedApk: File? = null
+    private var isDownloadingUpdate = false
+    private var isCheckingUpdates = false
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -55,9 +68,12 @@ class MainActivity : AppCompatActivity() {
             binding = inflated
             setContentView(inflated.root)
 
+            setupVersionBadge(inflated)
+            setupPskInput(inflated)
             setupButtons(inflated)
             observeBridgeState()
             ensureStarted()
+            checkForUpdates(manual = false)
         } catch (t: Throwable) {
             Log.e(tag, "MainActivity onCreate failed", t)
             BridgeState.recordCrash("MainActivity init error", t)
@@ -74,6 +90,52 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupVersionBadge(b: ActivityMainBinding) {
+        b.tvVersionBadge.text = "v${BuildConfig.VERSION_NAME}"
+    }
+
+    private fun setupPskInput(b: ActivityMainBinding) {
+        val currentPsk = BraviaSettings.getPsk(this)
+        b.etPsk.setText(currentPsk)
+        BridgeState.update { it.copy(braviaPsk = currentPsk) }
+        updatePskStatusLabel(b, currentPsk)
+
+        b.btnSavePsk.setOnClickListener {
+            savePskFromInput(b)
+        }
+        b.etPsk.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                savePskFromInput(b)
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun savePskFromInput(b: ActivityMainBinding) {
+        val raw = b.etPsk.text?.toString().orEmpty()
+        val effective = BraviaSettings.savePsk(this, raw)
+        b.etPsk.setText(effective)
+        b.etPsk.setSelection(effective.length)
+        BridgeState.update { it.copy(braviaPsk = effective) }
+        updatePskStatusLabel(b, effective)
+        hideKeyboard(b.etPsk)
+        BridgeState.recordEvent("Sony PSK saved — applied immediately to X-Auth-PSK")
+    }
+
+    private fun updatePskStatusLabel(b: ActivityMainBinding, psk: String) {
+        b.tvPskStatus.text = "Active Header: X-Auth-PSK: $psk (blank defaults to 1234)"
+    }
+
+    private fun hideKeyboard(view: View) {
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(view.windowToken, 0)
+        } catch (_: Throwable) {
+        }
+    }
+
     private fun setupButtons(b: ActivityMainBinding) {
         try {
             b.btnBatteryOpt.setOnClickListener {
@@ -82,6 +144,14 @@ class MainActivity : AppCompatActivity() {
 
             b.btnAccessibility.setOnClickListener {
                 FlavorControlFactory.openAccessibilitySettings(this)
+            }
+
+            b.btnUpdateAvailable.setOnClickListener {
+                onUpdateAvailableClicked()
+            }
+
+            b.btnCheckUpdates.setOnClickListener {
+                checkForUpdates(manual = true)
             }
 
             b.btnRestart.setOnClickListener {
@@ -119,6 +189,151 @@ class MainActivity : AppCompatActivity() {
             updateBatteryOptimizationButton()
         } catch (t: Throwable) {
             BridgeState.recordCrash("Button setup error", t)
+        }
+    }
+
+    private fun checkForUpdates(manual: Boolean) {
+        if (isCheckingUpdates || isDownloadingUpdate) return
+        isCheckingUpdates = true
+        val b = binding
+        if (manual && b != null) {
+            b.btnCheckUpdates.isEnabled = false
+            BridgeState.recordEvent("Checking GitHub Releases (${GitHubUpdater.owner}/${GitHubUpdater.repo})…")
+        }
+
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                GitHubUpdater.checkForUpdate()
+            }
+            isCheckingUpdates = false
+            val currentBinding = binding ?: return@launch
+            currentBinding.btnCheckUpdates.isEnabled = true
+
+            when (result) {
+                is GitHubUpdater.CheckResult.UpdateAvailable -> {
+                    availableRelease = result.release
+                    downloadedApk = null
+                    currentBinding.btnUpdateAvailable.text =
+                        getString(R.string.btn_update_available, result.release.tagName)
+                    currentBinding.btnUpdateAvailable.visibility = View.VISIBLE
+                    BridgeState.recordEvent(
+                        "Update available: ${result.release.tagName} (${result.release.assetName})"
+                    )
+                }
+
+                is GitHubUpdater.CheckResult.UpToDate -> {
+                    availableRelease = null
+                    currentBinding.btnUpdateAvailable.visibility = View.GONE
+                    if (manual) {
+                        BridgeState.recordEvent(
+                            "App is up to date (v${result.currentVersion}, latest ${result.latestTag}) — OK"
+                        )
+                    }
+                }
+
+                is GitHubUpdater.CheckResult.Error -> {
+                    if (manual) {
+                        BridgeState.recordEvent("Update check failed: ${result.message}")
+                    } else {
+                        Log.w(tag, "Silent update check failed: ${result.message}")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun onUpdateAvailableClicked() {
+        val release = availableRelease ?: return
+        if (isDownloadingUpdate) return
+
+        val existing = downloadedApk
+        if (existing != null && existing.exists() && existing.length() > 0L) {
+            installDownloadedApk(existing)
+            return
+        }
+
+        isDownloadingUpdate = true
+        val b = binding ?: return
+        b.btnUpdateAvailable.isEnabled = false
+        b.btnCheckUpdates.isEnabled = false
+        b.layoutUpdateProgress.visibility = View.VISIBLE
+        b.progressUpdate.isIndeterminate = release.assetSizeBytes <= 0L
+        b.progressUpdate.progress = 0
+        b.tvUpdateProgress.text = "Downloading ${release.assetName}…"
+        b.btnUpdateAvailable.text = getString(R.string.btn_downloading_update, 0)
+
+        lifecycleScope.launch {
+            try {
+                val apkFile = withContext(Dispatchers.IO) {
+                    GitHubUpdater.downloadApk(applicationContext, release) { percent, downloaded, total ->
+                        runOnUiThread {
+                            val ui = binding ?: return@runOnUiThread
+                            if (percent >= 0) {
+                                ui.progressUpdate.isIndeterminate = false
+                                ui.progressUpdate.progress = percent
+                                val dlMb = downloaded / (1024f * 1024f)
+                                val totMb = total / (1024f * 1024f)
+                                ui.tvUpdateProgress.text =
+                                    "Downloading ${release.assetName}: $percent% (${String.format(Locale.US, "%.1f", dlMb)} / ${String.format(Locale.US, "%.1f", totMb)} MB)"
+                                ui.btnUpdateAvailable.text =
+                                    getString(R.string.btn_downloading_update, percent)
+                            } else {
+                                ui.progressUpdate.isIndeterminate = true
+                                val dlMb = downloaded / (1024f * 1024f)
+                                ui.tvUpdateProgress.text =
+                                    "Downloading ${release.assetName}: ${String.format(Locale.US, "%.1f", dlMb)} MB…"
+                            }
+                        }
+                    }
+                }
+
+                downloadedApk = apkFile
+                isDownloadingUpdate = false
+                val ui = binding ?: return@launch
+                ui.progressUpdate.isIndeterminate = false
+                ui.progressUpdate.progress = 100
+                ui.tvUpdateProgress.text = "Download complete — launching installer…"
+                ui.btnUpdateAvailable.isEnabled = true
+                ui.btnCheckUpdates.isEnabled = true
+                ui.btnUpdateAvailable.text = "Install ${release.tagName}"
+                BridgeState.recordEvent("Update ${release.tagName} downloaded -> HTTP 200 OK")
+
+                installDownloadedApk(apkFile)
+            } catch (t: Throwable) {
+                isDownloadingUpdate = false
+                val ui = binding ?: return@launch
+                ui.btnUpdateAvailable.isEnabled = true
+                ui.btnCheckUpdates.isEnabled = true
+                ui.layoutUpdateProgress.visibility = View.GONE
+                ui.btnUpdateAvailable.text =
+                    getString(R.string.btn_update_available, release.tagName)
+                BridgeState.recordEvent("Update download error: ${t.message ?: t.javaClass.simpleName}")
+            }
+        }
+    }
+
+    private fun installDownloadedApk(apkFile: File) {
+        if (!GitHubUpdater.canInstallPackages(this)) {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.install_permission_title)
+                .setMessage(R.string.install_permission_message)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.open_settings) { _, _ ->
+                    try {
+                        startActivity(GitHubUpdater.createUnknownSourcesIntent(this))
+                    } catch (t: Throwable) {
+                        BridgeState.recordEvent("Failed opening install settings: ${t.message}")
+                    }
+                }
+                .show()
+            return
+        }
+
+        try {
+            GitHubUpdater.launchInstaller(this, apkFile)
+        } catch (t: Throwable) {
+            Log.e(tag, "Failed launching APK installer", t)
+            BridgeState.recordEvent("Installer launch error: ${t.message ?: t.javaClass.simpleName}")
         }
     }
 
@@ -214,6 +429,8 @@ class MainActivity : AppCompatActivity() {
             "HAP Endpoint: ${snapshot.hostAddress}"
         }
         b.tvMac.text = "Accessory ID: ${snapshot.macAddress}"
+        updatePskStatusLabel(b, snapshot.braviaPsk)
+
         b.tvPairedState.text = when {
             snapshot.errorMessage != null -> snapshot.errorMessage
             snapshot.pairedCount > 0 -> "Paired with ${snapshot.pairedCount} Apple Home controller(s)"
@@ -230,7 +447,75 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         )
+
+        // Render high-contrast, color-coded LAST EVENT card
+        val headline = snapshot.latestEvent.ifBlank { snapshot.lastEvent.lineSequence().lastOrNull().orEmpty() }
+        val eventLevel = classifyEvent(headline)
+        b.tvLastEventHeadline.text = headline
         b.tvLastEvent.text = snapshot.lastEvent
+        b.scrollEventLog.post { b.scrollEventLog.fullScroll(View.FOCUS_DOWN) }
+
+        val cardBg = b.cardLastEvent.background?.mutate() as? GradientDrawable
+        val density = resources.displayMetrics.density
+        val strokePx = (2f * density).toInt().coerceAtLeast(2)
+        when (eventLevel) {
+            EventLevel.SUCCESS -> {
+                val color = ContextCompat.getColor(this, R.color.status_running)
+                b.tvLastEventHeadline.setTextColor(color)
+                b.tvEventStatusTag.setTextColor(color)
+                b.tvEventStatusTag.text = "OK"
+                cardBg?.setColor(ContextCompat.getColor(this, R.color.status_ok_bg))
+                cardBg?.setStroke(strokePx, color)
+            }
+            EventLevel.ERROR -> {
+                val color = ContextCompat.getColor(this, R.color.status_error)
+                b.tvLastEventHeadline.setTextColor(color)
+                b.tvEventStatusTag.setTextColor(color)
+                b.tvEventStatusTag.text = "ERROR"
+                cardBg?.setColor(ContextCompat.getColor(this, R.color.status_err_bg))
+                cardBg?.setStroke(strokePx, color)
+            }
+            EventLevel.INFO -> {
+                val accent = ContextCompat.getColor(this, R.color.accent_blue)
+                b.tvLastEventHeadline.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+                b.tvEventStatusTag.setTextColor(accent)
+                b.tvEventStatusTag.text = "INFO"
+                cardBg?.setColor(ContextCompat.getColor(this, R.color.status_info_bg))
+                cardBg?.setStroke(strokePx, accent)
+            }
+        }
+    }
+
+    private enum class EventLevel { SUCCESS, ERROR, INFO }
+
+    private fun classifyEvent(text: String): EventLevel {
+        val lower = text.lowercase()
+        val isError = lower.contains("err") ||
+            lower.contains("fail") ||
+            lower.contains("exception") ||
+            lower.contains("crash") ||
+            lower.contains("timeout") ||
+            lower.contains("http 4") ||
+            lower.contains("http 5") ||
+            lower.contains("no ircc code") ||
+            lower.contains("network lost")
+        if (isError) return EventLevel.ERROR
+
+        val isSuccess = lower.contains("http 200") ||
+            lower.contains("http 201") ||
+            lower.contains("http 204") ||
+            lower.contains("-> ok") ||
+            lower.contains(" ok)") ||
+            lower.contains("— ok") ||
+            lower.contains("ready at") ||
+            lower.contains("loaded ") ||
+            lower.contains("power=on") ||
+            lower.contains("power=standby") ||
+            lower.contains("applied immediately") ||
+            lower.contains("updated")
+        if (isSuccess) return EventLevel.SUCCESS
+
+        return EventLevel.INFO
     }
 
     private fun showFallbackErrorScreen(throwable: Throwable) {

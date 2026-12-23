@@ -1,6 +1,7 @@
 package io.github.hapjava.server.impl.http.impl;
 
 import io.github.hapjava.server.HomekitWebHandler;
+import io.github.hapjava.server.impl.http.HomekitClientConnection;
 import io.github.hapjava.server.impl.http.HomekitClientConnectionFactory;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.Channel;
@@ -18,16 +19,19 @@ import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpRequestDecoder;
-import io.netty.handler.timeout.IdleState;
-import io.netty.handler.timeout.IdleStateEvent;
-import io.netty.handler.timeout.IdleStateHandler;
+import io.netty.handler.timeout.ReadTimeoutException;
+import io.netty.handler.timeout.ReadTimeoutHandler;
 import io.netty.util.concurrent.DefaultEventExecutorGroup;
 import io.netty.util.concurrent.EventExecutorGroup;
 import io.netty.util.concurrent.GlobalEventExecutor;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,20 +39,29 @@ import org.slf4j.LoggerFactory;
 /**
  * Drop-in HomekitWebHandler hardening Netty TCP sockets for Android TV:
  * - Enables SO_KEEPALIVE, TCP_NODELAY, and SO_REUSEADDR
- * - Closes stale/half-open iOS TCP connections after 60 seconds of read silence
- *   so waking iOS devices reconnect instantly instead of hanging on dead sockets
+ * - Applies a 15-second ReadTimeoutHandler so half-open sockets drop quickly
+ * - Closes stale Netty channels when the same client IP reconnects
+ * - Calls HomekitClientConnection.close() on every disconnect/timeout so HAP-Java's
+ *   SubscriptionManager immediately purges stale HAP EVENT characteristic subscriptions
+ *   (fixing a bug in HAP-Java 2.0.7 where AccessoryHandler.channelInactive never closes
+ *   the connection, causing iOS tvremoted to hang on "Searching...").
  */
 public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(KeepAliveHomekitWebHandler.class);
     private static final int MAX_POST = 1_000_000;
-    public static final int IDLE_READ_TIMEOUT_SECONDS = 60;
+    public static final int READ_TIMEOUT_SECONDS = 15;
 
     private final InetAddress localAddress;
     private final int port;
     private final int nThreads;
 
     private final ChannelGroup allChannels = new DefaultChannelGroup(GlobalEventExecutor.INSTANCE);
+    private final ConcurrentHashMap<Channel, HomekitClientConnection> activeConnections =
+        new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<InetAddress, Set<Channel>> channelsByIp =
+        new ConcurrentHashMap<>();
+
     private EventLoopGroup bossGroup;
     private EventLoopGroup workerGroup;
     private EventExecutorGroup blockingExecutorGroup;
@@ -81,14 +94,29 @@ public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
                 @Override
                 protected void initChannel(SocketChannel ch) {
                     allChannels.add(ch);
+                    closeStaleChannelsFromSameIp(ch);
+                    registerChannelForIp(ch);
+
+                    // Guarantee cleanup & HAP EVENT subscription purge regardless of how the channel ends.
+                    ch.closeFuture().addListener(f -> cleanupChannel(ch));
+
+                    HomekitClientConnectionFactory trackingFactory = outOfBandCallback -> {
+                        HomekitClientConnection conn = connectionFactory.createConnection(outOfBandCallback);
+                        activeConnections.put(ch, conn);
+                        return conn;
+                    };
+
                     ChannelPipeline pipeline = ch.pipeline();
-                    pipeline.addLast("idleState", new IdleStateHandler(IDLE_READ_TIMEOUT_SECONDS, 0, 0, TimeUnit.SECONDS));
-                    pipeline.addLast("idleClose", new IdleCloseHandler());
+                    pipeline.addLast(
+                        "readTimeout",
+                        new ReadTimeoutHandler(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                    );
+                    pipeline.addLast("timeoutLogger", new TimeoutLogHandler());
                     pipeline.addLast(new LoggingHandler());
                     pipeline.addLast("http", new HttpResponseEncoderAggregate());
                     pipeline.addLast(new HttpRequestDecoder());
                     pipeline.addLast(new HttpObjectAggregator(MAX_POST));
-                    pipeline.addLast(blockingExecutorGroup, new AccessoryHandler(connectionFactory));
+                    pipeline.addLast(blockingExecutorGroup, new AccessoryHandler(trackingFactory));
                 }
             });
 
@@ -101,10 +129,10 @@ public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
                 if (local instanceof InetSocketAddress) {
                     InetSocketAddress inet = (InetSocketAddress) local;
                     LOGGER.info(
-                        "HAP Netty listener bound to {}:{} (SO_KEEPALIVE=true, idleTimeout={}s)",
+                        "HAP Netty listener bound to {}:{} (SO_KEEPALIVE=true, TCP_NODELAY=true, readTimeout={}s)",
                         inet.getHostString(),
                         inet.getPort(),
-                        IDLE_READ_TIMEOUT_SECONDS
+                        READ_TIMEOUT_SECONDS
                     );
                     portFuture.complete(inet.getPort());
                 } else {
@@ -120,16 +148,89 @@ public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
         return portFuture;
     }
 
+    private InetAddress extractIp(Channel ch) {
+        SocketAddress remote = ch.remoteAddress();
+        if (remote instanceof InetSocketAddress) {
+            return ((InetSocketAddress) remote).getAddress();
+        }
+        return null;
+    }
+
+    private void registerChannelForIp(Channel ch) {
+        InetAddress ip = extractIp(ch);
+        if (ip == null) {
+            return;
+        }
+        channelsByIp.computeIfAbsent(ip, key -> ConcurrentHashMap.newKeySet()).add(ch);
+    }
+
+    private void closeStaleChannelsFromSameIp(Channel newChannel) {
+        InetAddress ip = extractIp(newChannel);
+        if (ip == null) {
+            return;
+        }
+        Set<Channel> existing = channelsByIp.get(ip);
+        if (existing == null || existing.isEmpty()) {
+            return;
+        }
+        List<Channel> toClose = new ArrayList<>();
+        for (Channel candidate : existing) {
+            if (candidate != newChannel) {
+                toClose.add(candidate);
+            }
+        }
+        for (Channel stale : toClose) {
+            LOGGER.info(
+                "Client {} reconnected — closing stale Netty channel and purging HAP EVENT subscriptions",
+                ip.getHostAddress()
+            );
+            cleanupChannel(stale);
+            try {
+                stale.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void cleanupChannel(Channel ch) {
+        InetAddress ip = extractIp(ch);
+        if (ip != null) {
+            Set<Channel> set = channelsByIp.get(ip);
+            if (set != null) {
+                set.remove(ch);
+                if (set.isEmpty()) {
+                    channelsByIp.remove(ip, set);
+                }
+            }
+        }
+
+        HomekitClientConnection conn = activeConnections.remove(ch);
+        if (conn != null) {
+            try {
+                conn.close();
+                LOGGER.debug("Purged HAP EVENT subscriptions for {}", ch.remoteAddress());
+            } catch (Throwable t) {
+                LOGGER.warn("Failed closing HAP connection for {}", ch.remoteAddress(), t);
+            }
+        }
+    }
+
     @Override
     public void resetConnections() {
         LOGGER.info("Resetting {} active HAP TCP connection(s)", allChannels.size());
+        List<Channel> snapshot = new ArrayList<>(activeConnections.keySet());
+        for (Channel ch : snapshot) {
+            cleanupChannel(ch);
+        }
+        channelsByIp.clear();
+        activeConnections.clear();
         allChannels.close();
     }
 
     @Override
     public void stop() {
         try {
-            allChannels.close();
+            resetConnections();
         } catch (Throwable ignored) {
         }
         try {
@@ -155,22 +256,19 @@ public class KeepAliveHomekitWebHandler implements HomekitWebHandler {
         bossGroup = null;
     }
 
-    private static final class IdleCloseHandler extends ChannelInboundHandlerAdapter {
+    private static final class TimeoutLogHandler extends ChannelInboundHandlerAdapter {
         @Override
-        public void userEventTriggered(ChannelHandlerContext ctx, Object evt) throws Exception {
-            if (evt instanceof IdleStateEvent) {
-                IdleStateEvent idle = (IdleStateEvent) evt;
-                if (idle.state() == IdleState.READER_IDLE) {
-                    LOGGER.info(
-                        "Closing idle/stale HAP TCP connection from {} after {}s of silence",
-                        ctx.channel().remoteAddress(),
-                        IDLE_READ_TIMEOUT_SECONDS
-                    );
-                    ctx.close();
-                    return;
-                }
+        public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) throws Exception {
+            if (cause instanceof ReadTimeoutException) {
+                LOGGER.info(
+                    "HAP socket {} read timeout after {}s — closing stale channel",
+                    ctx.channel().remoteAddress(),
+                    READ_TIMEOUT_SECONDS
+                );
+                ctx.close();
+                return;
             }
-            super.userEventTriggered(ctx, evt);
+            super.exceptionCaught(ctx, cause);
         }
     }
 }

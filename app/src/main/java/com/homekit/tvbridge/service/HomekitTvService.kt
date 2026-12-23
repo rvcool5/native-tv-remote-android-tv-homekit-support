@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -21,6 +22,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.homekit.tvbridge.R
 import com.homekit.tvbridge.auth.HapAuthStore
+import com.homekit.tvbridge.bravia.BraviaSettings
 import com.homekit.tvbridge.control.FlavorControlFactory
 import com.homekit.tvbridge.control.TvControlBackend
 import com.homekit.tvbridge.hap.CryptoBootstrap
@@ -86,22 +88,21 @@ class HomekitTvService : Service() {
     @Volatile
     private var currentPairedCount: Int = 0
 
+    @Volatile
+    private var lastLinkReannounceMs: Long = 0L
+
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            serviceScope.launch {
-                try {
-                    val nextAddress = findLocalIpv4Address()?.hostAddress ?: return@launch
-                    val shouldReannounce = networkLostSinceStart || nextAddress != activeAddress || serverHandle == null
-                    if (shouldReannounce) {
-                        networkLostSinceStart = false
-                        Log.i(tag, "Network available on $nextAddress; re-announcing JmDNS & HAP server")
-                        BridgeState.recordEvent("Wi-Fi/LAN reconnected ($nextAddress) — re-announcing Bonjour")
-                        acquireLocksIfNeeded()
-                        startHapServerOnIo()
-                    }
-                } catch (t: Throwable) {
-                    BridgeState.recordCrash("NetworkCallback error", t)
-                }
+            handleNetworkEvent("onAvailable", network)
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+            handleNetworkEvent("onLinkPropertiesChanged", network)
+        }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            if (networkLostSinceStart) {
+                handleNetworkEvent("onCapabilitiesChanged", network)
             }
         }
 
@@ -113,10 +114,50 @@ class HomekitTvService : Service() {
         }
     }
 
+    private fun handleNetworkEvent(reason: String, network: Network) {
+        serviceScope.launch {
+            try {
+                acquireLocksIfNeeded()
+                val nextAddress = findLocalIpv4Address(network)?.hostAddress
+                    ?: findLocalIpv4Address()?.hostAddress
+                    ?: return@launch
+                val handle = serverHandle
+                val needsRestart = networkLostSinceStart || nextAddress != activeAddress || handle == null || jmDns == null
+                if (needsRestart) {
+                    networkLostSinceStart = false
+                    lastLinkReannounceMs = System.currentTimeMillis()
+                    Log.i(tag, "Network $reason on $nextAddress; restarting JmDNS & HAP server")
+                    BridgeState.recordEvent("Wi-Fi/LAN reconnected ($nextAddress) — refreshing Bonjour")
+                    startHapServerOnIo()
+                } else {
+                    val now = System.currentTimeMillis()
+                    if (now - lastLinkReannounceMs < 1_500L) return@launch
+                    lastLinkReannounceMs = now
+                    val activeHandle = handle ?: run {
+                        startHapServerOnIo()
+                        return@launch
+                    }
+                    Log.i(tag, "Network $reason on $nextAddress; purging stale HAP sessions & forcing mDNS TXT/c# refresh")
+                    activeHandle.resetConnections()
+                    val ok = activeHandle.reannounceMdns(true)
+                    if (ok) {
+                        BridgeState.recordEvent("Network refreshed ($nextAddress) — mDNS TXT & c# updated")
+                    } else {
+                        startHapServerOnIo()
+                    }
+                }
+            } catch (t: Throwable) {
+                BridgeState.recordCrash("NetworkCallback ($reason) error", t)
+            }
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         try {
             BridgeState.attachContext(this)
+            BridgeState.update { it.copy(braviaPsk = BraviaSettings.getPsk(this)) }
+            acquireLocksIfNeeded()
             createNotificationChannel()
             startInForeground(ServiceStatus.STARTING)
         } catch (t: Throwable) {
@@ -344,9 +385,9 @@ class HomekitTvService : Service() {
                         continue
                     }
 
-                    val ok = handle.reannounceMdns()
+                    val ok = handle.reannounceMdns(false)
                     if (ok) {
-                        Log.d(tag, "mDNS heartbeat re-announced _hap._tcp.local on $currentIp")
+                        Log.d(tag, "mDNS heartbeat refreshed TXT & re-announced _hap._tcp.local on $currentIp")
                     } else {
                         Log.w(tag, "mDNS heartbeat send failed; recreating JmDNS & HAP server")
                         BridgeState.recordEvent("mDNS heartbeat failed — recreating JmDNS on $currentIp")
@@ -399,9 +440,14 @@ class HomekitTvService : Service() {
                 }
 
                 if (wifiLock == null) {
+                    val wifiMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    } else {
+                        WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                    }
                     wifiLock = wifiManager.createWifiLock(
-                        WifiManager.WIFI_MODE_FULL_HIGH_PERF,
-                        "HomeKitTvBridge:WifiHighPerf"
+                        wifiMode,
+                        "HomeKitTvBridge:WifiLock"
                     ).apply {
                         setReferenceCounted(false)
                     }
@@ -460,7 +506,8 @@ class HomekitTvService : Service() {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
             connectivityManager = cm
             val request = NetworkRequest.Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
                 .build()
             cm.registerNetworkCallback(request, networkCallback)
             networkCallbackRegistered = true
@@ -478,23 +525,48 @@ class HomekitTvService : Service() {
         networkCallbackRegistered = false
     }
 
-    private fun findLocalIpv4Address(): InetAddress? {
+    private fun findLocalIpv4Address(preferredNetwork: Network? = null): InetAddress? {
         return try {
+            val cm = connectivityManager ?: (getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)
+            if (cm != null) {
+                val targetNetwork = preferredNetwork ?: cm.activeNetwork
+                if (targetNetwork != null) {
+                    val lp = cm.getLinkProperties(targetNetwork)
+                    val ifaceName = lp?.interfaceName.orEmpty()
+                    if (ifaceName.startsWith("eth") || ifaceName.startsWith("wlan")) {
+                        val ipv4 = lp?.linkAddresses
+                            ?.mapNotNull { it.address as? Inet4Address }
+                            ?.firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+                        if (ipv4 != null) return ipv4
+                    }
+                }
+            }
+
             val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
             val candidates = mutableListOf<Pair<String, Inet4Address>>()
 
             for (iface in interfaces) {
                 if (!iface.isUp || iface.isLoopback || iface.isVirtual) continue
+                val name = iface.name ?: continue
+                if (!name.startsWith("wlan") && !name.startsWith("eth")) continue
                 for (addr in iface.inetAddresses.toList()) {
-                    if (addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress) {
-                        candidates.add(iface.name to addr)
+                    if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
+                        candidates.add(name to addr)
                     }
                 }
             }
 
+            // Strictly prefer active IPv4 wlan0/eth0 addresses; ignore IPv6 link-local.
             candidates.firstOrNull { it.first.startsWith("eth") }?.second
                 ?: candidates.firstOrNull { it.first.startsWith("wlan") }?.second
-                ?: candidates.firstOrNull()?.second
+                ?: run {
+                    // Fallback to any non-virtual site-local IPv4 if unusual interface name.
+                    interfaces.asSequence()
+                        .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+                        .flatMap { it.inetAddresses.toList().asSequence() }
+                        .filterIsInstance<Inet4Address>()
+                        .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
+                }
         } catch (t: Throwable) {
             Log.w(tag, "Failed to resolve local IPv4 address", t)
             null
@@ -586,7 +658,7 @@ class HomekitTvService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val HAP_PORT = 9123
         private const val MDNS_HOST_NAME = "sony-homekit-tv"
-        private const val MDNS_HEARTBEAT_INTERVAL_MS = 45_000L
+        private const val MDNS_HEARTBEAT_INTERVAL_MS = 10_000L
 
         const val ACTION_START = "com.homekit.tvbridge.action.START"
         const val ACTION_STOP = "com.homekit.tvbridge.action.STOP"

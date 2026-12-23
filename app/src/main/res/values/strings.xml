@@ -3,14 +3,22 @@
     <string name="notification_channel_name">HomeKit TV Bridge Service</string>
     <string name="notification_channel_desc">Keeps the HomeKit Television accessory active on the local network</string>
     <string name="tv_display_name">Sony Android TV</string>
-    <string name="btn_battery_opt">Disable Battery Optimization (Recommended)</string>
-    <string name="btn_accessibility">Enable Accessibility Control</string>
+    <string name="btn_battery_opt">Disable Battery Optimization</string>
+    <string name="btn_accessibility">Enable Accessibility</string>
     <string name="btn_accessibility_enabled">Accessibility Active</string>
+    <string name="btn_save_psk">Save PSK</string>
+    <string name="psk_hint">1234</string>
     <string name="btn_restart">Restart Service</string>
     <string name="btn_test_api">Test TV Control</string>
+    <string name="btn_check_updates">Check for Updates</string>
+    <string name="btn_update_available">Update Available (%1$s)</string>
+    <string name="btn_downloading_update">Downloading… %1$d%%</string>
     <string name="btn_reset_pairings">Reset Pairings</string>
     <string name="confirm_reset_title">Reset HomeKit Pairings?</string>
     <string name="confirm_reset_message">All paired Apple Home controllers will be removed and a fresh pairing session will be advertised. The 8-digit pairing code will remain available on this screen.</string>
+    <string name="install_permission_title">Allow App Updates</string>
+    <string name="install_permission_message">To install the downloaded APK, enable \"Install unknown apps\" for HomeKit TV Bridge in Settings, then press Update Available again.</string>
+    <string name="open_settings">Open Settings</string>
     <string name="cancel">Cancel</string>
     <string name="reset">Reset</string>
 </resources>

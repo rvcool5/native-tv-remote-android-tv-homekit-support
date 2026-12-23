@@ -3,6 +3,7 @@ package com.homekit.tvbridge.control
 import android.content.Context
 import android.util.Log
 import com.homekit.tvbridge.bravia.BraviaClient
+import com.homekit.tvbridge.bravia.BraviaSettings
 import com.homekit.tvbridge.state.BridgeState
 import com.homekit.tvbridge.universal.UniversalTvController
 import io.github.hapjava.characteristics.impl.television.RemoteKeyEnum
@@ -15,7 +16,7 @@ import java.util.concurrent.Executors
 object FlavorControlFactory {
     fun create(context: Context): TvControlBackend {
         val appContext = context.applicationContext
-        val braviaClient = BraviaClient()
+        val braviaClient = BraviaClient(pskProvider = { BraviaSettings.getPsk(appContext) })
         val sonyBackend = SonyTvBackend(appContext, braviaClient)
         val universalBackend = UniversalTvController(appContext)
         return AutoDetectTvBackend(braviaClient, sonyBackend, universalBackend)

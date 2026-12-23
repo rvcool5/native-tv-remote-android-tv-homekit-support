@@ -30,6 +30,8 @@ data class BridgeSnapshot(
     val port: Int = 0,
     val pairedCount: Int = 0,
     val irccLoaded: Boolean = false,
+    val braviaPsk: String = "1234",
+    val latestEvent: String = "Waiting for HomeKit service…",
     val lastEvent: String = "Waiting for HomeKit service…",
     val errorMessage: String? = null
 )
@@ -62,9 +64,12 @@ object BridgeState {
         if (!savedCrash.isNullOrBlank()) {
             _state.update { current ->
                 if (current.errorMessage == null && current.status == ServiceStatus.STOPPED) {
+                    val headline = savedCrash.lineSequence().firstOrNull().orEmpty()
+                        .ifBlank { "Previous crash captured" }
                     current.copy(
                         status = ServiceStatus.ERROR,
                         errorMessage = "Previous crash captured (see LAST EVENT)",
+                        latestEvent = headline,
                         lastEvent = savedCrash
                     )
                 } else {
@@ -86,16 +91,17 @@ object BridgeState {
             recentLogs.addLast(line)
             recentLogs.joinToString("\n")
         }
-        _state.update { it.copy(lastEvent = combined) }
+        _state.update { it.copy(latestEvent = line, lastEvent = combined) }
     }
 
     fun recordHapLog(tag: String, level: String, message: String, throwable: Throwable?) {
         val stamp = timeFormat.format(Date())
+        val headline = "[$stamp] [$level/$tag] $message"
         val line = if (throwable != null) {
             val trace = formatThrowable(throwable).take(MAX_TRACE_CHARS)
-            "[$stamp] [$level/$tag] $message\n$trace"
+            "$headline\n$trace"
         } else {
-            "[$stamp] [$level/$tag] $message"
+            headline
         }
         val combined = synchronized(recentLogs) {
             if (recentLogs.size >= MAX_LOG_LINES) recentLogs.removeFirst()
@@ -105,17 +111,19 @@ object BridgeState {
         _state.update { current ->
             if (throwable != null) {
                 current.copy(
+                    latestEvent = "$headline — ${throwable.javaClass.simpleName}: ${throwable.message ?: ""}".trim(),
                     lastEvent = combined,
                     errorMessage = "${throwable.javaClass.simpleName}: ${throwable.message ?: message}"
                 )
             } else {
-                current.copy(lastEvent = combined)
+                current.copy(latestEvent = headline, lastEvent = combined)
             }
         }
     }
 
     fun recordCrash(label: String, throwable: Throwable, persist: Boolean = true) {
         val stamp = timeFormat.format(Date())
+        val headline = "[$stamp] $label: ${throwable.javaClass.simpleName}: ${throwable.message ?: "no message"}"
         val trace = formatThrowable(throwable).take(MAX_TRACE_CHARS)
         val formatted = "[$stamp] $label\n$trace"
         Log.e(TAG, formatted)
@@ -140,6 +148,7 @@ object BridgeState {
             it.copy(
                 status = ServiceStatus.ERROR,
                 errorMessage = "${throwable.javaClass.simpleName}: ${throwable.message ?: "no message"}",
+                latestEvent = headline,
                 lastEvent = formatted
             )
         }

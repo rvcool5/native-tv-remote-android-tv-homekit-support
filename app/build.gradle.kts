@@ -3,6 +3,28 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Auto-detect GitHub owner/repo from `git remote get-url origin` for the in-app updater.
+fun detectGitHubRemote(): Pair<String, String> {
+    return try {
+        val process = ProcessBuilder("git", "remote", "get-url", "origin")
+            .directory(rootProject.projectDir)
+            .redirectErrorStream(true)
+            .start()
+        val raw = process.inputStream.bufferedReader().use { it.readText().trim() }
+        process.waitFor()
+        val match = Regex("github\\.com[:/]([^/]+)/([^/]+?)(?:\\.git)?$").find(raw)
+        if (match != null) {
+            match.groupValues[1] to match.groupValues[2]
+        } else {
+            "rvcool5" to "android-tv-homekit-remote"
+        }
+    } catch (_: Throwable) {
+        "rvcool5" to "android-tv-homekit-remote"
+    }
+}
+
+val (githubOwner, githubRepo) = detectGitHubRemote()
+
 android {
     namespace = "com.homekit.tvbridge"
     compileSdk = 34
@@ -11,13 +33,18 @@ android {
         applicationId = "com.homekit.tvbridge"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
+        buildConfigField("String", "GITHUB_OWNER", "\"$githubOwner\"")
+        buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Sign release builds with debug keystore so APKs are immediately installable
+            // and upgrade in-place seamlessly over v1.0.0/v1.0.1 debug-signed installs.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -100,6 +127,6 @@ dependencies {
     }
     implementation("org.jmdns:jmdns:3.5.9")
 
-    // HTTP client for local Sony Bravia IP Control POST requests
+    // HTTP client for local Sony Bravia IP Control POST requests & GitHub release updates
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
